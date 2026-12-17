@@ -154,7 +154,7 @@ describe("tokens and navigation", () => {
 describe("handle", () => {
   it("plays a chapter", async () => {
     const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6" }), { fetcher });
-    expect(res.response.outputSpeech?.text).toBe("Ezequiel, capítulo 6.");
+    expect(res.response.outputSpeech).toBeUndefined();
     const d = play(res);
     expect(d.type).toBe("AudioPlayer.Play");
     expect(d.playBehavior).toBe("REPLACE_ALL");
@@ -172,14 +172,14 @@ describe("handle", () => {
     };
     const res = await handle(env, { fetcher });
     expect(play(res).audioItem.stream.token).toBe("nwt:66:1:66:1");
-    expect(res.response.outputSpeech?.text).toBe("Revelación, capítulo 1.");
+    expect(res.response.outputSpeech).toBeUndefined();
   });
 
   it("starts at a verse and reads on", async () => {
     const res = await handle(intent("PlayFromVerseIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), { fetcher });
     expect(play(res).audioItem.stream).toMatchObject({ offsetInMilliseconds: 14122, token: "nwt:26:6:26:6" });
     expect(play(res).audioItem.stream.url).toMatch(/^https:\/\/cfp2\.jw-cdn\.org\//);
-    expect(res.response.outputSpeech?.text).toBe("Ezequiel 6, desde el versículo 3.");
+    expect(res.response.outputSpeech).toBeUndefined();
   });
 
   const base = { fetcher, baseUrl: "https://alexa-biblia.example" };
@@ -193,13 +193,13 @@ describe("handle", () => {
       offsetInMilliseconds: 0,
     });
     expect(d.audioItem.metadata.title).toBe("Ezequiel 6:3-6");
-    expect(res.response.outputSpeech?.text).toBe("Ezequiel 6, versículos 3 al 6.");
+    expect(res.response.outputSpeech).toBeUndefined();
   });
 
   it("plays one verse", async () => {
     const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), base);
     expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");
-    expect(res.response.outputSpeech?.text).toBe("Ezequiel 6, versículo 3.");
+    expect(res.response.outputSpeech).toBeUndefined();
   });
 
   it("reads a one-chapter book by verse alone, and asks for the chapter otherwise", async () => {
@@ -218,7 +218,7 @@ describe("handle", () => {
     expect(missing.response.directives).toBeUndefined();
     const long = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3", toVerse: "40" }), base);
     expect(play(long).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-14.mp3");
-    expect(long.response.outputSpeech?.text).toBe("Ezequiel 6, versículos 3 al 14.");
+    expect(long.response.outputSpeech).toBeUndefined();
   });
 
   it("resumes a verse range on its clip, and doesn't enqueue after it", async () => {
@@ -254,6 +254,23 @@ describe("handle", () => {
     expect(ask.response.shouldEndSession).toBe(false);
     const judas = await handle(intent("PlayIntent", { book: "Judas" }), { fetcher });
     expect(play(judas).audioItem.stream.token).toBe("nwt:65:1:65:1");
+  });
+
+  it("starts the audio with no spoken line, so Alexa doesn't talk over the reading", async () => {
+    const base = { fetcher, baseUrl: "https://alexa-biblia.example" };
+    const ctx = { context: { AudioPlayer: { token: "nwt:26:6:26:6", offsetInMilliseconds: 5000 } } };
+    for (const env of [
+      intent("PlayBookIntent", { book: "Rut" }),
+      intent("PlayIntent", { book: "Judas" }),
+      intent("PlayIntent", { book: "Ezequiel", chapter: "6", toChapter: "7" }),
+      intent("AMAZON.NextIntent", {}, ctx),
+      intent("AMAZON.StartOverIntent", {}, ctx),
+      intent("AMAZON.ResumeIntent", {}, ctx),
+    ]) {
+      const res = await handle(env, base);
+      expect(play(res).type).toBe("AudioPlayer.Play");
+      expect(res.response.outputSpeech).toBeUndefined();
+    }
   });
 
   it("keeps the book in the session so the answer to the question completes it", async () => {
@@ -357,7 +374,7 @@ describe("handle", () => {
   it("plays a whole book", async () => {
     const res = await handle(intent("PlayBookIntent", { book: "Rut" }), { fetcher });
     expect(play(res).audioItem.stream.token).toBe("nwt:8:1:8:4");
-    expect(res.response.outputSpeech?.text).toBe("Rut, el libro completo.");
+    expect(res.response.outputSpeech).toBeUndefined();
   });
 
   it("says when a chapter does not exist", async () => {
