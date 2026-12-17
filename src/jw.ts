@@ -67,9 +67,9 @@ export function parseChapter(json: unknown, book: number, chapter: number): Chap
   };
 }
 
-export type Fetcher = (url: string) => Promise<Response>;
+export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
-export const defaultFetcher: Fetcher = (url) => fetch(url, { signal: AbortSignal.timeout(6000) });
+export const defaultFetcher: Fetcher = (url, init) => fetch(url, { signal: AbortSignal.timeout(6000), ...init });
 
 // The audio links change rarely, so a chapter stays cached for a day. Bounded so a
 // burst of lookups can't grow the process: the oldest entry goes first.

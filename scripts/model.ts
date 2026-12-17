@@ -5,26 +5,60 @@ import { BOOKS, synonyms } from "../src/books.ts";
 export const INVOCATION = "lector bíblico";
 export const LOCALES = ["es-US", "es-MX", "es-ES"] as const;
 
-const PREFIXES = ["", "pon ", "lee ", "léeme ", "reproduce ", "quiero escuchar ", "escuchar ", "leer "];
+// "Alexa, pídele a lector bíblico que lea …" arrives as "que lea …".
+const PREFIXES = [
+  "", "pon ", "lee ", "léeme ", "reproduce ", "quiero escuchar ", "escuchar ", "leer ",
+  "que lea ", "que leas ", "que me lea ", "que me leas ", "que ponga ", "que pongas ",
+];
 
-const PATTERNS = [
+// Whole book, chapters, one verse ("Ezequiel seis versículo tres", "Ezequiel seis dos
+// puntos tres") and a verse range that stops at the last verse ("del tres al seis").
+const PLAY_PATTERNS = [
   "{book}",
   "el libro de {book}",
   "{book} {chapter}",
   "{book} capítulo {chapter}",
   "el capítulo {chapter} de {book}",
-  "{book} {chapter} versículo {verse}",
-  "{book} capítulo {chapter} versículo {verse}",
-  "{book} capítulo {chapter} desde el versículo {verse}",
   "{book} capítulos {chapter} al {toChapter}",
   "{book} del capítulo {chapter} al {toChapter}",
   "{book} capítulo {chapter} al {toChapter}",
   "{book} del {chapter} al {toChapter}",
+  "{book} {chapter} versículo {verse}",
+  "{book} capítulo {chapter} versículo {verse}",
+  "{book} {chapter} dos puntos {verse}",
+  "{book} versículo {verse}",
+  "el versículo {verse} de {book} {chapter}",
+  "el versículo {verse} del capítulo {chapter} de {book}",
+  "{book} {chapter} versículos {verse} al {toVerse}",
+  "{book} {chapter} versículos del {verse} al {toVerse}",
+  "{book} {chapter} del versículo {verse} al {toVerse}",
+  "{book} {chapter} versículo {verse} al {toVerse}",
+  "{book} capítulo {chapter} versículos {verse} al {toVerse}",
+  "{book} capítulo {chapter} versículos del {verse} al {toVerse}",
+  "{book} capítulo {chapter} del versículo {verse} al {toVerse}",
+  "{book} capítulo {chapter} versículo {verse} al {toVerse}",
+  "{book} capítulo {chapter} versículos {verse} a {toVerse}",
+  "{book} {chapter} dos puntos {verse} al {toVerse}",
+  "{book} {chapter} dos puntos {verse} a {toVerse}",
+  "{book} versículos {verse} al {toVerse}",
+  "{book} versículos del {verse} al {toVerse}",
+  "los versículos {verse} al {toVerse} de {book} {chapter}",
+  "los versículos del {verse} al {toVerse} de {book} capítulo {chapter}",
 ];
 
-function samples(): string[] {
+// From a verse to the end of the chapter (and on, like any chapter).
+const FROM_VERSE_PATTERNS = [
+  "{book} {chapter} desde el versículo {verse}",
+  "{book} capítulo {chapter} desde el versículo {verse}",
+  "{book} {chapter} a partir del versículo {verse}",
+  "{book} capítulo {chapter} a partir del versículo {verse}",
+  "desde el versículo {verse} de {book} {chapter}",
+  "{book} desde el versículo {verse}",
+];
+
+function samples(patterns: string[]): string[] {
   const out = new Set<string>();
-  for (const prefix of PREFIXES) for (const p of PATTERNS) out.add(`${prefix}${p}`);
+  for (const prefix of PREFIXES) for (const p of patterns) out.add(`${prefix}${p}`);
   return [...out];
 }
 
@@ -45,8 +79,18 @@ export function model() {
               { name: "chapter", type: "AMAZON.NUMBER" },
               { name: "verse", type: "AMAZON.NUMBER" },
               { name: "toChapter", type: "AMAZON.NUMBER" },
+              { name: "toVerse", type: "AMAZON.NUMBER" },
             ],
-            samples: samples(),
+            samples: samples(PLAY_PATTERNS),
+          },
+          {
+            name: "PlayFromVerseIntent",
+            slots: [
+              { name: "book", type: "BIBLE_BOOK" },
+              { name: "chapter", type: "AMAZON.NUMBER" },
+              { name: "verse", type: "AMAZON.NUMBER" },
+            ],
+            samples: samples(FROM_VERSE_PATTERNS),
           },
           ...[
             "AMAZON.CancelIntent",

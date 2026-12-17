@@ -1,9 +1,12 @@
+import { parseClipPath, serveClip } from "./clip.ts";
 import { applicationId, handle, type AlexaRequestEnvelope } from "./skill.ts";
 import { VerificationError, verifyAlexaRequest } from "./verify.ts";
 
 export interface Env {
   /** Comma-separated skill IDs (amzn1.ask.skill.…) this endpoint answers. Empty answers none. */
   ALEXA_SKILL_IDS?: string;
+  /** This server's public origin for verse-range clips. Default: https://<Host of the request>. */
+  PUBLIC_BASE_URL?: string;
 }
 
 const MAX_AGE_MS = 150_000;
@@ -33,6 +36,17 @@ export interface Hooks {
 export async function handleFetch(request: Request, env: Env, hooks: Hooks = {}): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/health" && request.method === "GET") return new Response("ok\n");
+  if (url.pathname.startsWith("/clip/") && (request.method === "GET" || request.method === "HEAD")) {
+    // No query strings: they would only let a caller bypass the edge cache.
+    const clip = url.search ? undefined : parseClipPath(url.pathname);
+    if (!clip) return new Response("Not found\n", { status: 404 });
+    try {
+      return await serveClip(request, clip, hooks.deps?.fetcher);
+    } catch (err) {
+      console.error(`clip ${url.pathname} failed: ${(err as Error).message}`);
+      return new Response("Bad gateway\n", { status: 502 });
+    }
+  }
   if (url.pathname !== "/" || request.method !== "POST") return new Response("Not found\n", { status: 404 });
 
   const body = new Uint8Array(await request.arrayBuffer());
@@ -71,7 +85,8 @@ export async function handleFetch(request: Request, env: Env, hooks: Hooks = {})
   }
 
   try {
-    return json(await handle(envelope, hooks.deps));
+    const baseUrl = (env.PUBLIC_BASE_URL || `https://${request.headers.get("host") ?? url.host}`).replace(/\/+$/, "");
+    return json(await handle(envelope, { baseUrl, ...hooks.deps }));
   } catch (err) {
     console.error(`request ${envelope.request.type} failed: ${(err as Error).message}`);
     return json({

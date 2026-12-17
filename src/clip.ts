@@ -1,0 +1,294 @@
+// Serves part of a chapter's MP3: from the start of one verse to the end of another.
+// Alexa's AudioPlayer can start a stream at an offset but can't stop it at one, so a
+// verse range plays from /clip/… on this server, cut from jw.org's file with HTTP Range.
+// jw.org's NWT files are constant-bitrate MP3, so a time maps to a byte position.
+import { bookByNumber } from "./books.ts";
+import { defaultFetcher, getChapter, type Chapter, type Fetcher } from "./jw.ts";
+
+export interface Clip {
+  book: number;
+  chapter: number;
+  from: number;
+  to: number;
+}
+
+const MAX_VERSE = 200;
+
+export function clipPath(c: Clip): string {
+  return `/clip/${c.book}/${c.chapter}/${c.from}-${c.to}.mp3`;
+}
+
+export function validClip(c: Clip): boolean {
+  const b = bookByNumber(c.book);
+  return (
+    !!b &&
+    Number.isInteger(c.chapter) && c.chapter >= 1 && c.chapter <= b.chapters &&
+    Number.isInteger(c.from) && Number.isInteger(c.to) &&
+    c.from >= 1 && c.from <= c.to && c.to <= MAX_VERSE
+  );
+}
+
+export function parseClipPath(pathname: string): Clip | undefined {
+  const m = pathname.match(/^\/clip\/(\d{1,2})\/(\d{1,3})\/(\d{1,3})-(\d{1,3})\.mp3$/);
+  if (!m) return undefined;
+  const [book, chapter, from, to] = m.slice(1).map(Number) as [number, number, number, number];
+  const clip = { book, chapter, from, to };
+  return validClip(clip) ? clip : undefined;
+}
+
+/**
+ * Where a verse range starts and ends, in milliseconds. The end is the start of the
+ * next verse, or undefined to play to the end of the chapter.
+ */
+export function clipTimes(ch: Chapter, from: number, to: number): { startMs: number; endMs?: number } | undefined {
+  const startMs = ch.verses[from];
+  if (startMs === undefined || ch.verses[to] === undefined || from > to) return undefined;
+  const later = Object.keys(ch.verses)
+    .map(Number)
+    .filter((v) => v > to)
+    .sort((a, b) => a - b)[0];
+  const endMs = later === undefined ? undefined : ch.verses[later];
+  if (endMs !== undefined && endMs <= startMs) return undefined;
+  return { startMs, endMs };
+}
+
+// ---- MP3 layout -------------------------------------------------------------
+
+interface FrameHeader {
+  version: number; // bits 4-3 of byte 1: 3 = MPEG1, 2 = MPEG2, 0 = MPEG2.5
+  sampleRate: number;
+  kbps: number;
+  length: number;
+}
+
+const KBPS_V1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+const KBPS_V2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+const RATES: Record<number, number[]> = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+
+/** Reads a layer III frame header, or undefined if the bytes aren't one. */
+export function frameHeader(b: Uint8Array, i: number): FrameHeader | undefined {
+  if (i + 4 > b.length) return undefined;
+  const b0 = b[i]!, b1 = b[i + 1]!, b2 = b[i + 2]!;
+  if (b0 !== 0xff || (b1 & 0xe0) !== 0xe0) return undefined;
+  const version = (b1 >> 3) & 3;
+  const layer = (b1 >> 1) & 3;
+  if (version === 1 || layer !== 1) return undefined; // reserved version, or not layer III
+  const kbps = (version === 3 ? KBPS_V1 : KBPS_V2)[b2 >> 4];
+  const sampleRate = RATES[version]![(b2 >> 2) & 3];
+  if (!kbps || !sampleRate) return undefined;
+  const padding = (b2 >> 1) & 1;
+  const length = Math.floor(((version === 3 ? 144 : 72) * kbps * 1000) / sampleRate) + padding;
+  return { version, sampleRate, kbps, length };
+}
+
+/** The first frame at or after the start of `b` that is followed by another frame like it. */
+export function findFrame(b: Uint8Array, like: FrameHeader): number | undefined {
+  for (let i = 0; i + 4 <= b.length; i++) {
+    const h = frameHeader(b, i);
+    if (!h || h.version !== like.version || h.sampleRate !== like.sampleRate) continue;
+    const next = frameHeader(b, i + h.length);
+    if (i + h.length + 4 > b.length || (next && next.version === h.version && next.sampleRate === h.sampleRate)) return i;
+  }
+  return undefined;
+}
+
+interface Layout {
+  total: number;
+  audioStart: number;
+  first: FrameHeader;
+}
+
+async function fetchRange(fetcher: Fetcher, url: string, from: number, to: number, idleMs?: number): Promise<Response> {
+  // The timeout covers the wait for jw.org's headers. A streamed clip then gets an idle
+  // timeout per chunk instead, so a slow listener (an Echo reads at playback speed) never
+  // has a long clip cut short.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error("jw.org did not answer in time")), 6000);
+  let res: Response;
+  try {
+    res = await fetcher(url, { headers: { Range: `bytes=${from}-${to}` }, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status !== 206) {
+    await res.body?.cancel();
+    throw new Error(`jw.org answered HTTP ${res.status} to a range request`);
+  }
+  if (idleMs === undefined || !res.body) return res;
+  return new Response(idleBody(res.body, idleMs, () => ctrl.abort(new Error("jw.org stalled"))), {
+    status: res.status,
+    headers: res.headers,
+  });
+}
+
+/** Passes a body through, aborting the upstream if a read waits longer than idleMs. */
+export function idleBody(body: ReadableStream<Uint8Array>, idleMs: number, abort: () => void, onEnd?: () => void): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let ended = false;
+  const end = () => {
+    clearTimeout(timer);
+    if (!ended) {
+      ended = true;
+      onEnd?.();
+    }
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(c) {
+      timer = setTimeout(abort, idleMs);
+      try {
+        const { done, value } = await reader.read();
+        clearTimeout(timer);
+        if (done) {
+          end();
+          c.close();
+        } else c.enqueue(value);
+      } catch (err) {
+        end();
+        c.error(err);
+      }
+    },
+    cancel(reason) {
+      end();
+      abort();
+      return reader.cancel(reason).catch(() => {});
+    },
+  });
+}
+
+async function rangeBytes(fetcher: Fetcher, url: string, from: number, to: number): Promise<{ bytes: Uint8Array; total: number }> {
+  const res = await fetchRange(fetcher, url, from, to, 6000);
+  const total = Number(res.headers.get("content-range")?.match(/\/(\d+)$/)?.[1]);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  return { bytes, total };
+}
+
+async function readLayout(fetcher: Fetcher, url: string): Promise<Layout> {
+  const head = await rangeBytes(fetcher, url, 0, 9);
+  if (!Number.isFinite(head.total) || head.total <= 0) throw new Error("jw.org gave no file size");
+  let audioStart = 0;
+  const h = head.bytes;
+  if (h.length >= 10 && h[0] === 0x49 && h[1] === 0x44 && h[2] === 0x33) {
+    // ID3v2: 10-byte header, then a syncsafe size (+10 more when a footer is present).
+    audioStart = 10 + ((h[6]! << 21) | (h[7]! << 14) | (h[8]! << 7) | h[9]!) + (h[5]! & 0x10 ? 10 : 0);
+  }
+  const probe = await rangeBytes(fetcher, url, audioStart, Math.min(audioStart + 4095, head.total - 1));
+  const first = frameHeader(probe.bytes, 0);
+  if (!first) throw new Error("jw.org's file doesn't start with an MP3 frame");
+  return { total: head.total, audioStart, first };
+}
+
+// ---- Byte ranges --------------------------------------------------------------
+
+export interface ClipBytes {
+  url: string;
+  start: number; // inclusive
+  end: number; // inclusive
+}
+
+const MAX_CACHE = 300;
+const layouts = new Map<string, Layout>();
+const plans = new Map<string, ClipBytes>();
+
+function remember<V>(map: Map<string, V>, key: string, value: V): V {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_CACHE) map.delete(map.keys().next().value as string);
+  return value;
+}
+
+export function clearClipCache(): void {
+  layouts.clear();
+  plans.clear();
+}
+
+/** The bytes of jw.org's file that hold a verse range, starting on a frame boundary. */
+export async function clipBytes(ch: Chapter, clip: Clip, fetcher: Fetcher = defaultFetcher): Promise<ClipBytes | undefined> {
+  const key = `${ch.url}#${clip.from}-${clip.to}`;
+  const hit = plans.get(key);
+  if (hit) return hit;
+  const times = clipTimes(ch, clip.from, clip.to);
+  if (!times) return undefined;
+  const layout = layouts.get(ch.url) ?? remember(layouts, ch.url, await readLayout(fetcher, ch.url));
+  const bytesPerMs = (layout.first.kbps * 1000) / 8 / 1000;
+  const last = layout.total - 1;
+  const guess = Math.min(layout.audioStart + Math.floor(times.startMs * bytesPerMs), last);
+  const probe = await rangeBytes(fetcher, ch.url, guess, Math.min(guess + 4095, last));
+  const offset = findFrame(probe.bytes, layout.first);
+  if (offset === undefined) throw new Error("no MP3 frame near the verse start");
+  const start = guess + offset;
+  const end = times.endMs === undefined ? last : Math.min(layout.audioStart + Math.ceil(times.endMs * bytesPerMs) - 1, last);
+  if (end < start) return undefined;
+  return remember(plans, key, { url: ch.url, start, end });
+}
+
+// ---- The HTTP answer ----------------------------------------------------------
+
+function text(body: string, status: number, headers: Record<string, string> = {}): Response {
+  return new Response(body, { status, headers: { "content-type": "text/plain;charset=UTF-8", ...headers } });
+}
+
+/** Parses one `bytes=` range against a size; undefined for none, null for unsatisfiable. */
+export function parseRange(header: string | null, size: number): { a: number; b: number } | undefined | null {
+  if (!header) return undefined;
+  const m = header.trim().match(/^bytes=(\d*)-(\d*)$/);
+  if (!m || (m[1] === "" && m[2] === "")) return null;
+  if (m[1] === "") {
+    const n = Number(m[2]);
+    if (n === 0) return null;
+    return { a: Math.max(size - n, 0), b: size - 1 };
+  }
+  const a = Number(m[1]);
+  const b = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  if (a >= size || b < a) return null;
+  return { a, b };
+}
+
+const MAX_STREAMS = 12;
+let streaming = 0;
+
+/** Clips being relayed right now (for tests). */
+export function activeClipStreams(): number {
+  return streaming;
+}
+
+export async function serveClip(request: Request, clip: Clip, fetcher: Fetcher = defaultFetcher): Promise<Response> {
+  const ch = await getChapter(clip.book, clip.chapter, fetcher);
+  const plan = await clipBytes(ch, clip, fetcher);
+  if (!plan) return text("Not found\n", 404);
+  const size = plan.end - plan.start + 1;
+  const base = {
+    "content-type": "audio/mpeg",
+    "accept-ranges": "bytes",
+    "cache-control": "public, max-age=86400",
+  };
+  const range = parseRange(request.headers.get("range"), size);
+  if (range === null) return text("Range not satisfiable\n", 416, { "content-range": `bytes */${size}` });
+  const { a, b } = range ?? { a: 0, b: size - 1 };
+  const headers: Record<string, string> = { ...base, "content-length": String(b - a + 1) };
+  if (range) headers["content-range"] = `bytes ${a}-${b}/${size}`;
+  const status = range ? 206 : 200;
+  if (request.method === "HEAD") return new Response(null, { status, headers });
+  // The route is public, so cap how many clips this server relays at once.
+  if (streaming >= MAX_STREAMS) return text("Busy\n", 503, { "retry-after": "5" });
+  streaming++;
+  let released = false;
+  const release = () => {
+    if (!released) {
+      released = true;
+      streaming--;
+    }
+  };
+  try {
+    const upstream = await fetchRange(fetcher, plan.url, plan.start + a, plan.start + b, 30_000);
+    if (!upstream.body) {
+      release();
+      return new Response(null, { status, headers });
+    }
+    const body = idleBody(upstream.body, 30_000, () => {}, release);
+    return new Response(body, { status, headers });
+  } catch (err) {
+    release();
+    throw err;
+  }
+}

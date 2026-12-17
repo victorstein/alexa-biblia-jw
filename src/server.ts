@@ -1,6 +1,8 @@
 // The container's entry point: a plain node:http server in front of handleFetch.
 // Runs with Node's built-in TypeScript type stripping (`node src/server.ts`).
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { handleFetch, type Env } from "./index.ts";
 
@@ -21,7 +23,7 @@ export async function toRequest(req: IncomingMessage): Promise<Request> {
       chunks.push(chunk);
     }
   }
-  // The host is irrelevant: handleFetch only looks at the path.
+  // handleFetch reads the path, and the Host header for the clip links it hands Alexa.
   return new Request(new URL(req.url ?? "/", "http://localhost"), {
     method: req.method,
     headers,
@@ -34,7 +36,12 @@ export class TooLarge extends Error {}
 async function send(res: ServerResponse, response: Response): Promise<void> {
   res.statusCode = response.status;
   response.headers.forEach((v, k) => res.setHeader(k, v));
-  res.end(Buffer.from(await response.arrayBuffer()));
+  if (!response.body) {
+    res.end();
+    return;
+  }
+  // Streamed, so a verse clip from jw.org isn't held in memory.
+  await pipeline(Readable.fromWeb(response.body as import("node:stream/web").ReadableStream), res);
 }
 
 export function makeServer(env: Env) {
@@ -47,6 +54,14 @@ export function makeServer(env: Env) {
         res.end("Payload too large\n");
         return;
       }
+      if (res.headersSent) {
+        // The audio had started: a listener who stops or skips closes the socket, which is normal.
+        if ((err as NodeJS.ErrnoException).code !== "ERR_STREAM_PREMATURE_CLOSE") {
+          console.error(`stream: ${(err as Error).message}`);
+        }
+        res.destroy();
+        return;
+      }
       console.error(`unhandled: ${(err as Error).message}`);
       res.statusCode = 500;
       res.end("Internal error\n");
@@ -56,7 +71,7 @@ export function makeServer(env: Env) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 8080);
-  const env: Env = { ALEXA_SKILL_IDS: process.env.ALEXA_SKILL_IDS };
+  const env: Env = { ALEXA_SKILL_IDS: process.env.ALEXA_SKILL_IDS, PUBLIC_BASE_URL: process.env.PUBLIC_BASE_URL };
   const server = makeServer(env);
   server.listen(port, () => {
     const ids = env.ALEXA_SKILL_IDS?.split(",").filter((s) => s.trim()).length ?? 0;
