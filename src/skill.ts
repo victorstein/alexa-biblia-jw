@@ -18,7 +18,7 @@ export interface Slot {
 
 export interface AlexaRequestEnvelope {
   version: string;
-  session?: { application?: { applicationId?: string } };
+  session?: { application?: { applicationId?: string }; attributes?: Record<string, unknown> };
   context?: {
     System?: { application?: { applicationId?: string } };
     AudioPlayer?: { token?: string; offsetInMilliseconds?: number; playerActivity?: string };
@@ -36,6 +36,7 @@ export interface AlexaRequestEnvelope {
 
 export interface AlexaResponseEnvelope {
   version: "1.0";
+  sessionAttributes?: Record<string, unknown>;
   response: {
     outputSpeech?: { type: "PlainText"; text: string };
     reprompt?: { outputSpeech: { type: "PlainText"; text: string } };
@@ -96,11 +97,47 @@ export function previousRef(book: number, chapter: number): { book: number; chap
   return prev ? { book: prev.num, chapter: prev.chapters } : undefined;
 }
 
+// ---- What a question back to the user still holds --------------------------
+
+/**
+ * The part of a request already heard when the skill asks for the rest
+ * ("¿Qué capítulo de Revelación?"). Alexa sends it back on the answer, in the same session.
+ */
+export interface Pending {
+  book: number;
+  verse?: number;
+  toVerse?: number;
+  /** The question came from "desde el versículo …": play on from the verse. */
+  from?: boolean;
+}
+
+function smallInt(v: unknown, max: number): number | undefined {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= max ? v : undefined;
+}
+
+/** The pending request in the session attributes, if it is well formed. */
+export function pendingFrom(env: AlexaRequestEnvelope): Pending | undefined {
+  const raw = env.session?.attributes?.pending;
+  if (!raw || typeof raw !== "object") return undefined;
+  const p = raw as Record<string, unknown>;
+  const book = smallInt(p.book, BOOKS.length);
+  if (book === undefined || !bookByNumber(book)) return undefined;
+  const verse = smallInt(p.verse, 200);
+  const toVerse = verse === undefined ? undefined : smallInt(p.toVerse, 200);
+  return {
+    book,
+    ...(verse !== undefined ? { verse } : {}),
+    ...(toVerse !== undefined ? { toVerse } : {}),
+    ...(verse !== undefined && p.from === true ? { from: true } : {}),
+  };
+}
+
 // ---- Responses ------------------------------------------------------------
 
-function speak(text: string, opts: { reprompt?: string; end?: boolean } = {}): AlexaResponseEnvelope {
+function speak(text: string, opts: { reprompt?: string; end?: boolean; pending?: Pending } = {}): AlexaResponseEnvelope {
   return {
     version: "1.0",
+    ...(opts.pending && opts.reprompt ? { sessionAttributes: { pending: opts.pending } } : {}),
     response: {
       outputSpeech: { type: "PlainText", text },
       ...(opts.reprompt ? { reprompt: { outputSpeech: { type: "PlainText", text: opts.reprompt } } } : {}),
@@ -300,9 +337,14 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
   }
 
   const intent = req.intent!;
+  const pendingBook = (() => {
+    const p = pendingFrom(env);
+    return p ? bookByNumber(p.book) : undefined;
+  })();
   switch (intent.name) {
     case "PlayBookIntent": {
-      const book = slotBook(intent.slots?.book);
+      // "todo el libro" answers "¿Qué capítulo de …?" with the book still in the session.
+      const book = intent.slots?.book?.value ? slotBook(intent.slots.book) : pendingBook;
       if (!book) {
         const heard = intent.slots?.book?.value;
         return speak(heard ? `No encontré el libro ${heard}. ${ASK}` : ASK, { reprompt: ASK });
@@ -314,7 +356,10 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     case "PlayIntent":
     case "PlayFromVerseIntent": {
       const slots = intent.slots ?? {};
-      const book = slotBook(slots.book);
+      // An answer to "¿Qué capítulo de …?" ("capítulo veintiuno") comes without a book:
+      // take the book, and any verses, from the question.
+      const pending = slots.book?.value ? undefined : pendingFrom(env);
+      const book = slots.book?.value ? slotBook(slots.book) : pendingBook;
       if (!book) {
         const heard = slots.book?.value;
         return speak(heard ? `No encontré el libro ${heard}. ${ASK}` : ASK, { reprompt: ASK });
@@ -322,12 +367,15 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       const name = spokenName(book);
       // A number Alexa heard but couldn't read ("?") means the request didn't come through whole.
       if (["chapter", "verse", "toChapter", "toVerse"].some((k) => slots[k]?.value && slotNumber(slots[k]) === undefined)) {
-        const ask = `No te entendí bien. Dime el libro, el capítulo y los versículos, por ejemplo: ${name} capítulo 1 versículos del 1 al 3.`;
-        return speak(ask, { reprompt: ask });
+        const ask = `No te entendí bien. Dime el capítulo y los versículos de ${name}, por ejemplo: capítulo 1 versículos del 1 al 3.`;
+        return speak(ask, { reprompt: ask, pending: { book: book.num } });
       }
-      let verse = slotNumber(slots.verse);
-      const toVerse = slotNumber(slots.toVerse);
+      const ownVerse = slotNumber(slots.verse);
+      const fromPending = ownVerse === undefined && pending?.verse !== undefined;
+      let verse = ownVerse ?? pending?.verse;
+      const toVerse = slotNumber(slots.toVerse) ?? (fromPending ? pending!.toVerse : undefined);
       const toChapter = slotNumber(slots.toChapter);
+      const playIntent = fromPending ? (pending!.from ? "PlayFromVerseIntent" : "PlayIntent") : intent.name;
       // A one-chapter book (Abdías, Judas…) can be asked for by verse alone.
       let chapter = slotNumber(slots.chapter) ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
 
@@ -338,22 +386,35 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       }
 
       if (chapter === undefined && verse !== undefined) {
-        // Alexa keeps no memory of the book and verse between turns, so ask for the whole reference.
-        const ask = `Dime también el capítulo, por ejemplo: ${name} capítulo 1 versículo 1.`;
-        return speak(ask, { reprompt: ask });
+        // The book and verses wait in the session for the answer ("capítulo tres").
+        const ask = `¿De qué capítulo de ${name}? Por ejemplo: capítulo 1.`;
+        const from = playIntent === "PlayFromVerseIntent";
+        return speak(ask, {
+          reprompt: ask,
+          pending: { book: book.num, verse, ...(toVerse !== undefined ? { toVerse } : {}), ...(from ? { from } : {}) },
+        });
       }
       if (chapter === undefined) {
         if (book.chapters === 1) {
           return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: 1 }, 0, `${name}.`);
         }
         // Never guess the whole book: that's PlayBookIntent ("el libro de …").
-        const ask = `¿Qué capítulo de ${name}? Por ejemplo: ${name} capítulo 1. Para todo el libro, di: el libro de ${name}.`;
-        return speak(ask, { reprompt: ask });
+        const ask = `¿Qué capítulo de ${name}? Por ejemplo: capítulo 1. Para todo el libro, di: todo el libro.`;
+        return speak(ask, { reprompt: ask, pending: { book: book.num } });
       }
       if (chapter < 1 || chapter > book.chapters) {
-        return speak(`${name} tiene ${book.chapters} ${book.chapters === 1 ? "capítulo" : "capítulos"}. ${ASK}`, { reprompt: ASK });
+        const ask = `¿Qué capítulo de ${name}? Por ejemplo: capítulo 1.`;
+        return speak(`${name} tiene ${book.chapters} ${book.chapters === 1 ? "capítulo" : "capítulos"}. ${ask}`, {
+          reprompt: ask,
+          pending: {
+            book: book.num,
+            ...(verse !== undefined ? { verse } : {}),
+            ...(verse !== undefined && toVerse !== undefined ? { toVerse } : {}),
+            ...(verse !== undefined && playIntent === "PlayFromVerseIntent" ? { from: true } : {}),
+          },
+        });
       }
-      if (verse !== undefined && intent.name === "PlayIntent") {
+      if (verse !== undefined && playIntent === "PlayIntent") {
         // One verse, or a verse range: a clip that stops at the end of the last verse.
         const asked = toVerse ?? verse;
         if (asked < verse) {

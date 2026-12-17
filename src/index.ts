@@ -1,5 +1,5 @@
 import { parseClipPath, serveClip } from "./clip.ts";
-import { applicationId, handle, type AlexaRequestEnvelope } from "./skill.ts";
+import { applicationId, handle, pendingFrom, type AlexaRequestEnvelope } from "./skill.ts";
 import { VerificationError, verifyAlexaRequest } from "./verify.ts";
 
 export interface Env {
@@ -50,6 +50,9 @@ export function describeRequest(envelope: AlexaRequestEnvelope): string {
       parts.push(`${slot.name}=${JSON.stringify(slot.value)}${resolved ? `→${JSON.stringify(resolved)}` : ""}`);
     }
   }
+  // The book (and verses) waiting for the answer to a question, never ids.
+  const pending = pendingFrom(envelope);
+  if (pending) parts.push(`pending=${JSON.stringify(pending)}`);
   if ("error" in req && req.error) parts.push(`error=${JSON.stringify(req.error)}`);
   return parts.join(" ");
 }

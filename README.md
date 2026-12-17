@@ -27,6 +27,10 @@ or a chapter from a verse.
 - "… Génesis del capítulo uno al tres"
 - "… el libro de Rut" (a whole book only this way; a book alone asks for the chapter)
 
+When something is missing it asks ("¿Qué capítulo de Revelación?") and keeps what it heard
+in the session, so the answer can be just "capítulo veintiuno", "veintiuno del tres al
+cuatro" or "todo el libro".
+
 Letters can be named the way they're spoken: "Segunda a Timoteo", "Primera a los Corintios",
 "Primera carta de Pedro". Every Alexa request is logged on one line (intent and slots as
 Alexa heard them, no ids), so Dokploy's logs show how a phrase actually arrived.
