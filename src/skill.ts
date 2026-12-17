@@ -372,11 +372,11 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       }
       const name = spokenName(book);
       // A number Alexa heard but couldn't read ("?") means the request didn't come through whole.
-      if (["chapter", "verse", "toChapter", "toVerse"].some((k) => slots[k]?.value && slotNumber(slots[k]) === undefined)) {
+      if (["chapter", "verse", "spokenVerse", "toChapter", "toVerse"].some((k) => slots[k]?.value && slotNumber(slots[k]) === undefined)) {
         const ask = `No te entendí bien. Dime el capítulo y los versículos de ${name}, por ejemplo: capítulo 1 versículos del 1 al 3.`;
         return speak(ask, { reprompt: ask, pending: { book: book.num } });
       }
-      const ownVerse = slotNumber(slots.verse);
+      const ownVerse = slotNumber(slots.verse) ?? slotNumber(slots.spokenVerse);
       const fromPending = ownVerse === undefined && pending?.verse !== undefined;
       let verse = ownVerse ?? pending?.verse;
       const toVerse = slotNumber(slots.toVerse) ?? (fromPending ? pending!.toVerse : undefined);

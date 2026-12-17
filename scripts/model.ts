@@ -74,9 +74,9 @@ const FROM_VERSE_FOLLOW_UP_PATTERNS = [
 
 // Chapter and verse with nothing between them ("Salmo ochenta y tres dieciocho"). With two
 // AMAZON.NUMBER slots side by side Alexa keeps the chapter and drops the verse, so here the
-// verse is its own slot type of spoken numbers.
-const CHAPTER_VERSE_PATTERNS = ["{book} {chapter} {verse}", "{book} capítulo {chapter} {verse}"];
-const CHAPTER_VERSE_FOLLOW_UP_PATTERNS = ["capítulo {chapter} {verse}", "{chapter} {verse}"];
+// verse is its own slot (a slot name has one type in the whole model) of spoken numbers.
+const CHAPTER_VERSE_PATTERNS = ["{book} {chapter} {spokenVerse}", "{book} capítulo {chapter} {spokenVerse}"];
+const CHAPTER_VERSE_FOLLOW_UP_PATTERNS = ["capítulo {chapter} {spokenVerse}", "{chapter} {spokenVerse}"];
 
 const UNITS = ["", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez",
   "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve",
@@ -149,7 +149,7 @@ export function model() {
             slots: [
               { name: "book", type: "BIBLE_BOOK" },
               { name: "chapter", type: "AMAZON.NUMBER" },
-              { name: "verse", type: "VERSE_NUMBER" },
+              { name: "spokenVerse", type: "VERSE_NUMBER" },
             ],
             samples: [...samples(CHAPTER_VERSE_PATTERNS), ...CHAPTER_VERSE_FOLLOW_UP_PATTERNS],
           },
