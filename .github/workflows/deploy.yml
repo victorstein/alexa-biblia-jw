@@ -1,0 +1,77 @@
+name: deploy
+
+# Dokploy builds this repo's Dockerfile on stein-cloud. Its AutoDeploy can't fire:
+# the control plane is tailnet-only, so GitHub's push webhook can't reach it. This
+# job joins the tailnet as an ephemeral tag:ci node (tailscale_oauth_client.ci in
+# stein-infra) and POSTs the app's deploy webhook itself, as stein-infra's
+# waha-deploy.yml does.
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Only after a green ci run of a push to main (or by hand from main): Dokploy
+    # deploys main's head whatever ref this runs on.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The webhook is read only here and in the curl step, so the third-party
+      # tailscale action never has it in its environment.
+      - id: hook
+        name: Check for the deploy webhook
+        env:
+          HOOK: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK }}
+        run: |
+          if [ -n "$HOOK" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "set=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::DOKPLOY_DEPLOY_WEBHOOK is not set, so nothing was deployed. Deploy by hand in Dokploy."
+          fi
+
+      - name: Connect to tailnet
+        if: steps.hook.outputs.set == 'true'
+        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade # v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Trigger the Dokploy deploy
+        if: steps.hook.outputs.set == 'true'
+        env:
+          # The application's deploy webhook, http://<manager>:3000/api/deploy/<refreshToken>.
+          # Set by hand; the token is a credential.
+          HOOK: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          payload=$(jq -cn --arg sha "$SHA" \
+            '{ref: "refs/heads/main", head_commit: {id: $sha, message: ("ci deploy " + $sha)},
+              commits: [{modified: ["src/server.ts"], added: [], removed: []}]}')
+          # Dokploy answers some refusals with HTTP 301, which curl -f would count as
+          # success, so the body decides.
+          resp=$(curl -sS --max-time 30 -X POST "$HOOK" \
+            -H 'Content-Type: application/json' \
+            -H 'x-github-event: push' \
+            -d "$payload")
+          echo "Dokploy response: $resp"
+          case "$resp" in
+            *'deployed successfully'*) echo "Deploy of main's head queued ($SHA)." ;;
+            *) echo "::error::Dokploy did not queue the deploy."; exit 1 ;;
+          esac

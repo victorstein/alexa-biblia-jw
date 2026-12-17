@@ -1,0 +1,803 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "lector bíblico",
+      "intents": [
+        {
+          "name": "PlayIntent",
+          "slots": [
+            {
+              "name": "book",
+              "type": "BIBLE_BOOK"
+            },
+            {
+              "name": "chapter",
+              "type": "AMAZON.NUMBER"
+            },
+            {
+              "name": "verse",
+              "type": "AMAZON.NUMBER"
+            },
+            {
+              "name": "toChapter",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "{book}",
+            "el libro de {book}",
+            "{book} {chapter}",
+            "{book} capítulo {chapter}",
+            "el capítulo {chapter} de {book}",
+            "{book} {chapter} versículo {verse}",
+            "{book} capítulo {chapter} versículo {verse}",
+            "{book} capítulo {chapter} desde el versículo {verse}",
+            "{book} capítulos {chapter} al {toChapter}",
+            "{book} del capítulo {chapter} al {toChapter}",
+            "{book} capítulo {chapter} al {toChapter}",
+            "{book} del {chapter} al {toChapter}",
+            "pon {book}",
+            "pon el libro de {book}",
+            "pon {book} {chapter}",
+            "pon {book} capítulo {chapter}",
+            "pon el capítulo {chapter} de {book}",
+            "pon {book} {chapter} versículo {verse}",
+            "pon {book} capítulo {chapter} versículo {verse}",
+            "pon {book} capítulo {chapter} desde el versículo {verse}",
+            "pon {book} capítulos {chapter} al {toChapter}",
+            "pon {book} del capítulo {chapter} al {toChapter}",
+            "pon {book} capítulo {chapter} al {toChapter}",
+            "pon {book} del {chapter} al {toChapter}",
+            "lee {book}",
+            "lee el libro de {book}",
+            "lee {book} {chapter}",
+            "lee {book} capítulo {chapter}",
+            "lee el capítulo {chapter} de {book}",
+            "lee {book} {chapter} versículo {verse}",
+            "lee {book} capítulo {chapter} versículo {verse}",
+            "lee {book} capítulo {chapter} desde el versículo {verse}",
+            "lee {book} capítulos {chapter} al {toChapter}",
+            "lee {book} del capítulo {chapter} al {toChapter}",
+            "lee {book} capítulo {chapter} al {toChapter}",
+            "lee {book} del {chapter} al {toChapter}",
+            "léeme {book}",
+            "léeme el libro de {book}",
+            "léeme {book} {chapter}",
+            "léeme {book} capítulo {chapter}",
+            "léeme el capítulo {chapter} de {book}",
+            "léeme {book} {chapter} versículo {verse}",
+            "léeme {book} capítulo {chapter} versículo {verse}",
+            "léeme {book} capítulo {chapter} desde el versículo {verse}",
+            "léeme {book} capítulos {chapter} al {toChapter}",
+            "léeme {book} del capítulo {chapter} al {toChapter}",
+            "léeme {book} capítulo {chapter} al {toChapter}",
+            "léeme {book} del {chapter} al {toChapter}",
+            "reproduce {book}",
+            "reproduce el libro de {book}",
+            "reproduce {book} {chapter}",
+            "reproduce {book} capítulo {chapter}",
+            "reproduce el capítulo {chapter} de {book}",
+            "reproduce {book} {chapter} versículo {verse}",
+            "reproduce {book} capítulo {chapter} versículo {verse}",
+            "reproduce {book} capítulo {chapter} desde el versículo {verse}",
+            "reproduce {book} capítulos {chapter} al {toChapter}",
+            "reproduce {book} del capítulo {chapter} al {toChapter}",
+            "reproduce {book} capítulo {chapter} al {toChapter}",
+            "reproduce {book} del {chapter} al {toChapter}",
+            "quiero escuchar {book}",
+            "quiero escuchar el libro de {book}",
+            "quiero escuchar {book} {chapter}",
+            "quiero escuchar {book} capítulo {chapter}",
+            "quiero escuchar el capítulo {chapter} de {book}",
+            "quiero escuchar {book} {chapter} versículo {verse}",
+            "quiero escuchar {book} capítulo {chapter} versículo {verse}",
+            "quiero escuchar {book} capítulo {chapter} desde el versículo {verse}",
+            "quiero escuchar {book} capítulos {chapter} al {toChapter}",
+            "quiero escuchar {book} del capítulo {chapter} al {toChapter}",
+            "quiero escuchar {book} capítulo {chapter} al {toChapter}",
+            "quiero escuchar {book} del {chapter} al {toChapter}",
+            "escuchar {book}",
+            "escuchar el libro de {book}",
+            "escuchar {book} {chapter}",
+            "escuchar {book} capítulo {chapter}",
+            "escuchar el capítulo {chapter} de {book}",
+            "escuchar {book} {chapter} versículo {verse}",
+            "escuchar {book} capítulo {chapter} versículo {verse}",
+            "escuchar {book} capítulo {chapter} desde el versículo {verse}",
+            "escuchar {book} capítulos {chapter} al {toChapter}",
+            "escuchar {book} del capítulo {chapter} al {toChapter}",
+            "escuchar {book} capítulo {chapter} al {toChapter}",
+            "escuchar {book} del {chapter} al {toChapter}",
+            "leer {book}",
+            "leer el libro de {book}",
+            "leer {book} {chapter}",
+            "leer {book} capítulo {chapter}",
+            "leer el capítulo {chapter} de {book}",
+            "leer {book} {chapter} versículo {verse}",
+            "leer {book} capítulo {chapter} versículo {verse}",
+            "leer {book} capítulo {chapter} desde el versículo {verse}",
+            "leer {book} capítulos {chapter} al {toChapter}",
+            "leer {book} del capítulo {chapter} al {toChapter}",
+            "leer {book} capítulo {chapter} al {toChapter}",
+            "leer {book} del {chapter} al {toChapter}"
+          ]
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PauseIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ResumeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NextIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PreviousIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StartOverIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.RepeatIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.LoopOnIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.LoopOffIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ShuffleOnIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ShuffleOffIntent",
+          "samples": []
+        }
+      ],
+      "types": [
+        {
+          "name": "BIBLE_BOOK",
+          "values": [
+            {
+              "id": "1",
+              "name": {
+                "value": "Génesis",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "2",
+              "name": {
+                "value": "Éxodo",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "3",
+              "name": {
+                "value": "Levítico",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "4",
+              "name": {
+                "value": "Números",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "5",
+              "name": {
+                "value": "Deuteronomio",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "6",
+              "name": {
+                "value": "Josué",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "7",
+              "name": {
+                "value": "Jueces",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "8",
+              "name": {
+                "value": "Rut",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "9",
+              "name": {
+                "value": "1 Samuel",
+                "synonyms": [
+                  "primero Samuel",
+                  "primero de Samuel",
+                  "primera Samuel",
+                  "primera de Samuel",
+                  "primer Samuel",
+                  "primer de Samuel",
+                  "uno Samuel",
+                  "uno de Samuel"
+                ]
+              }
+            },
+            {
+              "id": "10",
+              "name": {
+                "value": "2 Samuel",
+                "synonyms": [
+                  "segundo Samuel",
+                  "segundo de Samuel",
+                  "segunda Samuel",
+                  "segunda de Samuel",
+                  "dos Samuel",
+                  "dos de Samuel"
+                ]
+              }
+            },
+            {
+              "id": "11",
+              "name": {
+                "value": "1 Reyes",
+                "synonyms": [
+                  "primero Reyes",
+                  "primero de Reyes",
+                  "primera Reyes",
+                  "primera de Reyes",
+                  "primer Reyes",
+                  "primer de Reyes",
+                  "uno Reyes",
+                  "uno de Reyes"
+                ]
+              }
+            },
+            {
+              "id": "12",
+              "name": {
+                "value": "2 Reyes",
+                "synonyms": [
+                  "segundo Reyes",
+                  "segundo de Reyes",
+                  "segunda Reyes",
+                  "segunda de Reyes",
+                  "dos Reyes",
+                  "dos de Reyes"
+                ]
+              }
+            },
+            {
+              "id": "13",
+              "name": {
+                "value": "1 Crónicas",
+                "synonyms": [
+                  "primero Crónicas",
+                  "primero de Crónicas",
+                  "primera Crónicas",
+                  "primera de Crónicas",
+                  "primer Crónicas",
+                  "primer de Crónicas",
+                  "uno Crónicas",
+                  "uno de Crónicas"
+                ]
+              }
+            },
+            {
+              "id": "14",
+              "name": {
+                "value": "2 Crónicas",
+                "synonyms": [
+                  "segundo Crónicas",
+                  "segundo de Crónicas",
+                  "segunda Crónicas",
+                  "segunda de Crónicas",
+                  "dos Crónicas",
+                  "dos de Crónicas"
+                ]
+              }
+            },
+            {
+              "id": "15",
+              "name": {
+                "value": "Esdras",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "16",
+              "name": {
+                "value": "Nehemías",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "17",
+              "name": {
+                "value": "Ester",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "18",
+              "name": {
+                "value": "Job",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "19",
+              "name": {
+                "value": "Salmos",
+                "synonyms": [
+                  "Salmo"
+                ]
+              }
+            },
+            {
+              "id": "20",
+              "name": {
+                "value": "Proverbios",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "21",
+              "name": {
+                "value": "Eclesiastés",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "22",
+              "name": {
+                "value": "El Cantar de los Cantares",
+                "synonyms": [
+                  "Cantar de los Cantares",
+                  "Cantares"
+                ]
+              }
+            },
+            {
+              "id": "23",
+              "name": {
+                "value": "Isaías",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "24",
+              "name": {
+                "value": "Jeremías",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "25",
+              "name": {
+                "value": "Lamentaciones",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "26",
+              "name": {
+                "value": "Ezequiel",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "27",
+              "name": {
+                "value": "Daniel",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "28",
+              "name": {
+                "value": "Oseas",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "29",
+              "name": {
+                "value": "Joel",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "30",
+              "name": {
+                "value": "Amós",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "31",
+              "name": {
+                "value": "Abdías",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "32",
+              "name": {
+                "value": "Jonás",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "33",
+              "name": {
+                "value": "Miqueas",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "34",
+              "name": {
+                "value": "Nahúm",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "35",
+              "name": {
+                "value": "Habacuc",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "36",
+              "name": {
+                "value": "Sofonías",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "37",
+              "name": {
+                "value": "Ageo",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "38",
+              "name": {
+                "value": "Zacarías",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "39",
+              "name": {
+                "value": "Malaquías",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "40",
+              "name": {
+                "value": "Mateo",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "41",
+              "name": {
+                "value": "Marcos",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "42",
+              "name": {
+                "value": "Lucas",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "43",
+              "name": {
+                "value": "Juan",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "44",
+              "name": {
+                "value": "Hechos",
+                "synonyms": [
+                  "Hechos de los Apóstoles"
+                ]
+              }
+            },
+            {
+              "id": "45",
+              "name": {
+                "value": "Romanos",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "46",
+              "name": {
+                "value": "1 Corintios",
+                "synonyms": [
+                  "primero Corintios",
+                  "primero de Corintios",
+                  "primera Corintios",
+                  "primera de Corintios",
+                  "primer Corintios",
+                  "primer de Corintios",
+                  "uno Corintios",
+                  "uno de Corintios"
+                ]
+              }
+            },
+            {
+              "id": "47",
+              "name": {
+                "value": "2 Corintios",
+                "synonyms": [
+                  "segundo Corintios",
+                  "segundo de Corintios",
+                  "segunda Corintios",
+                  "segunda de Corintios",
+                  "dos Corintios",
+                  "dos de Corintios"
+                ]
+              }
+            },
+            {
+              "id": "48",
+              "name": {
+                "value": "Gálatas",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "49",
+              "name": {
+                "value": "Efesios",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "50",
+              "name": {
+                "value": "Filipenses",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "51",
+              "name": {
+                "value": "Colosenses",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "52",
+              "name": {
+                "value": "1 Tesalonicenses",
+                "synonyms": [
+                  "primero Tesalonicenses",
+                  "primero de Tesalonicenses",
+                  "primera Tesalonicenses",
+                  "primera de Tesalonicenses",
+                  "primer Tesalonicenses",
+                  "primer de Tesalonicenses",
+                  "uno Tesalonicenses",
+                  "uno de Tesalonicenses"
+                ]
+              }
+            },
+            {
+              "id": "53",
+              "name": {
+                "value": "2 Tesalonicenses",
+                "synonyms": [
+                  "segundo Tesalonicenses",
+                  "segundo de Tesalonicenses",
+                  "segunda Tesalonicenses",
+                  "segunda de Tesalonicenses",
+                  "dos Tesalonicenses",
+                  "dos de Tesalonicenses"
+                ]
+              }
+            },
+            {
+              "id": "54",
+              "name": {
+                "value": "1 Timoteo",
+                "synonyms": [
+                  "primero Timoteo",
+                  "primero de Timoteo",
+                  "primera Timoteo",
+                  "primera de Timoteo",
+                  "primer Timoteo",
+                  "primer de Timoteo",
+                  "uno Timoteo",
+                  "uno de Timoteo"
+                ]
+              }
+            },
+            {
+              "id": "55",
+              "name": {
+                "value": "2 Timoteo",
+                "synonyms": [
+                  "segundo Timoteo",
+                  "segundo de Timoteo",
+                  "segunda Timoteo",
+                  "segunda de Timoteo",
+                  "dos Timoteo",
+                  "dos de Timoteo"
+                ]
+              }
+            },
+            {
+              "id": "56",
+              "name": {
+                "value": "Tito",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "57",
+              "name": {
+                "value": "Filemón",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "58",
+              "name": {
+                "value": "Hebreos",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "59",
+              "name": {
+                "value": "Santiago",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "60",
+              "name": {
+                "value": "1 Pedro",
+                "synonyms": [
+                  "primero Pedro",
+                  "primero de Pedro",
+                  "primera Pedro",
+                  "primera de Pedro",
+                  "primer Pedro",
+                  "primer de Pedro",
+                  "uno Pedro",
+                  "uno de Pedro"
+                ]
+              }
+            },
+            {
+              "id": "61",
+              "name": {
+                "value": "2 Pedro",
+                "synonyms": [
+                  "segundo Pedro",
+                  "segundo de Pedro",
+                  "segunda Pedro",
+                  "segunda de Pedro",
+                  "dos Pedro",
+                  "dos de Pedro"
+                ]
+              }
+            },
+            {
+              "id": "62",
+              "name": {
+                "value": "1 Juan",
+                "synonyms": [
+                  "primero Juan",
+                  "primero de Juan",
+                  "primera Juan",
+                  "primera de Juan",
+                  "primer Juan",
+                  "primer de Juan",
+                  "uno Juan",
+                  "uno de Juan"
+                ]
+              }
+            },
+            {
+              "id": "63",
+              "name": {
+                "value": "2 Juan",
+                "synonyms": [
+                  "segundo Juan",
+                  "segundo de Juan",
+                  "segunda Juan",
+                  "segunda de Juan",
+                  "dos Juan",
+                  "dos de Juan"
+                ]
+              }
+            },
+            {
+              "id": "64",
+              "name": {
+                "value": "3 Juan",
+                "synonyms": [
+                  "tercero Juan",
+                  "tercero de Juan",
+                  "tercera Juan",
+                  "tercera de Juan",
+                  "tercer Juan",
+                  "tercer de Juan",
+                  "tres Juan",
+                  "tres de Juan"
+                ]
+              }
+            },
+            {
+              "id": "65",
+              "name": {
+                "value": "Judas",
+                "synonyms": []
+              }
+            },
+            {
+              "id": "66",
+              "name": {
+                "value": "Revelación",
+                "synonyms": [
+                  "Apocalipsis"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
