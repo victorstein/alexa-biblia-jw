@@ -15,15 +15,15 @@ const PREFIXES = [
 // puntos tres") and a verse range that stops at the last verse ("del tres al seis").
 const PLAY_PATTERNS = [
   "{book}",
-  "el libro de {book}",
   "{book} {chapter}",
   "{book} capítulo {chapter}",
   "el capítulo {chapter} de {book}",
   "{book} capítulos {chapter} al {toChapter}",
   "{book} del capítulo {chapter} al {toChapter}",
   "{book} capítulo {chapter} al {toChapter}",
-  "{book} del {chapter} al {toChapter}",
   "{book} {chapter} versículo {verse}",
+  "{book} {chapter} {verse}",
+  "{book} capítulo {chapter} {verse}",
   "{book} capítulo {chapter} versículo {verse}",
   "{book} {chapter} dos puntos {verse}",
   "{book} versículo {verse}",
@@ -42,8 +42,23 @@ const PLAY_PATTERNS = [
   "{book} {chapter} dos puntos {verse} a {toVerse}",
   "{book} versículos {verse} al {toVerse}",
   "{book} versículos del {verse} al {toVerse}",
+  "{book} {chapter} del {verse} al {toVerse}",
+  "{book} {chapter} de {verse} a {toVerse}",
+  "{book} {chapter} {verse} al {toVerse}",
+  "{book} capítulo {chapter} del {verse} al {toVerse}",
+  "{book} capítulo {chapter} de {verse} a {toVerse}",
+  "{book} capítulo {chapter} {verse} al {toVerse}",
   "los versículos {verse} al {toVerse} de {book} {chapter}",
   "los versículos del {verse} al {toVerse} de {book} capítulo {chapter}",
+];
+
+// The whole book, only when asked for as a book.
+const BOOK_PATTERNS = [
+  "el libro de {book}",
+  "todo el libro de {book}",
+  "el libro completo de {book}",
+  "{book} completo",
+  "todo {book}",
 ];
 
 // From a verse to the end of the chapter (and on, like any chapter).
@@ -82,6 +97,11 @@ export function model() {
               { name: "toVerse", type: "AMAZON.NUMBER" },
             ],
             samples: samples(PLAY_PATTERNS),
+          },
+          {
+            name: "PlayBookIntent",
+            slots: [{ name: "book", type: "BIBLE_BOOK" }],
+            samples: samples(BOOK_PATTERNS),
           },
           {
             name: "PlayFromVerseIntent",

@@ -23,8 +23,13 @@ or a chapter from a verse.
 - "… Ezequiel seis versículo tres" (only that verse)
 - "… Ezequiel seis versículos del tres al seis" (stops after verse six)
 - "… Ezequiel seis desde el versículo tres" (to the end of the chapter)
+- "… Ezequiel seis del tres al seis" / "… Juan tres dieciséis" (chapter and verse)
 - "… Génesis del capítulo uno al tres"
-- "… el libro de Rut"
+- "… el libro de Rut" (a whole book only this way; a book alone asks for the chapter)
+
+Letters can be named the way they're spoken: "Segunda a Timoteo", "Primera a los Corintios",
+"Primera carta de Pedro". Every Alexa request is logged on one line (intent and slots as
+Alexa heard them, no ids), so Dokploy's logs show how a phrase actually arrived.
 
 Then the usual: pausa, continúa, siguiente / anterior (capítulo), empieza de nuevo.
 

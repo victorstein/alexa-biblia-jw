@@ -12,12 +12,13 @@ describe("interaction model", () => {
     const lm = model().interactionModel.languageModel;
     expect(INVOCATION.split(" ").length).toBeGreaterThanOrEqual(2);
     expect(INVOCATION).toBe(INVOCATION.toLowerCase());
-    const play = lm.intents.find((i) => i.name === "PlayIntent")!;
-    for (const s of play.samples) {
+    const samples = lm.intents.flatMap((i) => i.samples);
+    for (const s of samples) {
       expect(s).not.toMatch(/[0-9]/);
       expect(s).not.toMatch(/[.,!?¿¡]/);
     }
-    expect(new Set(play.samples).size).toBe(play.samples.length);
+    // Unique across every intent, not just within one.
+    expect(new Set(samples).size).toBe(samples.length);
     const values = lm.types[0]!.values;
     expect(values).toHaveLength(66);
     const all = values.flatMap((v) => [v.name.value, ...v.name.synonyms].map((n) => n.toLowerCase()));

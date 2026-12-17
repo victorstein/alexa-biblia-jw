@@ -21,11 +21,12 @@ export function normalize(text: string): string {
 
 /** Turns a spoken ordinal prefix ("primera de samuel", "second kings") into "1 samuel". */
 function canonical(text: string): string {
-  let t = normalize(text);
-  t = t.replace(/^(\d)(?:st|nd|rd|ro|ra|do|da|er|o|a)? (?:de |of )?/, "$1 ");
+  let t = normalize(text).replace(/^(?:el |la |los |las |the )(?=(?:libro de |book of )?(?:[123]|primer|segund|tercer|uno |dos |tres |first|second|third|i |ii |iii ))/, "");
+  t = t.replace(/^(?:el |la |the )?(?:libro de |book of )(?=[123] |primer|segund|tercer|uno |dos |tres |first|second|third)/, "");
+  t = t.replace(/^(\d)(?:st|nd|rd|ro|ra|do|da|er|o|a)? (?:carta |epistola )?(?:a los |a las |de |a |of )?/, "$1 ");
   for (const [n, words] of Object.entries(ORDINALS)) {
     for (const w of [...words.es, ...words.en, n === "1" ? "i" : n === "2" ? "ii" : "iii"]) {
-      const re = new RegExp(`^${w} (?:de |del libro de |of )?`);
+      const re = new RegExp(`^${w} (?:carta |epistola )?(?:a los |a las |de |del libro de |a |of )?`);
       if (re.test(t)) return t.replace(re, `${n} `);
     }
   }
@@ -38,6 +39,16 @@ function baseNames(name: string): string[] {
   if (paren) out.push(paren[1]!, paren[2]!);
   return out;
 }
+
+// How the letters are spoken in Spanish: "Segunda a Timoteo", "Primera a los Corintios",
+// "Primera de Pedro" (also with "carta"). Keyed by the name without its number.
+const LETTER_LINK: Record<string, string> = {
+  Corintios: "a los",
+  Tesalonicenses: "a los",
+  Timoteo: "a",
+  Pedro: "de",
+  Juan: "de",
+};
 
 // Extra names people say that the official titles don't cover.
 const EXTRA_ES: Record<number, string[]> = {
@@ -65,7 +76,13 @@ export function synonyms(book: Book, lang: "es" | "en" | "all" = "all"): string[
       const rest = m[2]!;
       for (const w of ORDINALS[Number(m[1])]![ords]) {
         names.add(`${w} ${rest}`);
-        if (ords === "es") names.add(`${w} de ${rest}`);
+        if (ords !== "es") continue;
+        names.add(`${w} de ${rest}`);
+        const link = LETTER_LINK[rest];
+        if (link) {
+          if (link !== "de") names.add(`${w} ${link} ${rest}`);
+          if (w.endsWith("a")) names.add(`${w} carta ${link} ${rest}`); // "la primera carta"
+        }
       }
     }
   };
