@@ -196,6 +196,47 @@ describe("handle", () => {
     expect(res.response.outputSpeech).toBeUndefined();
   });
 
+  it("plays one verse said right after the chapter (PlayVerseIntent, spoken verse slot)", async () => {
+    const env = intent("PlayVerseIntent", { book: "Ezequiel", chapter: "6", spokenVerse: "tres" });
+    env.request.intent!.slots!.spokenVerse!.resolutions = {
+      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "tres", id: "3" } }] }],
+    };
+    const res = await handle(env, base);
+    expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");
+    expect(res.response.outputSpeech).toBeUndefined();
+  });
+
+  it("ignores spoken verse words that aren't a number and plays the chapter", async () => {
+    const env = intent("PlayVerseIntent", { book: "Ezequiel", chapter: "6", spokenVerse: "por favor" });
+    env.request.intent!.slots!.spokenVerse!.resolutions = {
+      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_NO_MATCH" } }],
+    };
+    const res = await handle(env, base);
+    expect(play(res).audioItem.stream.token).toBe("nwt:26:6:26:6");
+  });
+
+  it("reads a spoken verse given as digits", async () => {
+    const res = await handle(intent("PlayVerseIntent", { book: "Ezequiel", chapter: "6", spokenVerse: "3" }), base);
+    expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");
+  });
+
+  it("reads Salmo ciento diecinueve as chapter 119, not 100:19", async () => {
+    const env = intent("PlayVerseIntent", { book: "Salmos", chapter: "100", spokenVerse: "diecinueve" });
+    env.request.intent!.slots!.spokenVerse!.resolutions = {
+      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "diecinueve", id: "19" } }] }],
+    };
+    const res = await handle(env, base);
+    expect(play(res).audioItem.stream.token).toBe("nwt:19:119:19:119");
+  });
+
+  it("completes a pending book with a chapter and a spoken verse", async () => {
+    const res = await handle(
+      intent("PlayVerseIntent", { chapter: "6", spokenVerse: "3" }, { session: { attributes: { pending: { book: 26 } } } } as any),
+      base,
+    );
+    expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");
+  });
+
   it("plays one verse", async () => {
     const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), base);
     expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");

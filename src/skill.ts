@@ -195,6 +195,12 @@ const ASK = "¿Qué libro y capítulo quieres escuchar?";
 // ---- Slots ----------------------------------------------------------------
 
 function slotNumber(slot: Slot | undefined): number | undefined {
+  // A custom number type (VERSE_NUMBER) resolves the spoken words to the number's id.
+  for (const auth of slot?.resolutions?.resolutionsPerAuthority ?? []) {
+    if (auth.status?.code !== "ER_SUCCESS_MATCH") continue;
+    const id = Number(auth.values?.[0]?.value.id);
+    if (Number.isInteger(id)) return id;
+  }
   const n = Number(slot?.value);
   return slot?.value && Number.isInteger(n) ? n : undefined;
 }
@@ -353,6 +359,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     }
 
     case "PlayIntent":
+    case "PlayVerseIntent":
     case "PlayFromVerseIntent": {
       const slots = intent.slots ?? {};
       // An answer to "¿Qué capítulo de …?" ("capítulo veintiuno") comes without a book:
@@ -369,14 +376,27 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
         const ask = `No te entendí bien. Dime el capítulo y los versículos de ${name}, por ejemplo: capítulo 1 versículos del 1 al 3.`;
         return speak(ask, { reprompt: ask, pending: { book: book.num } });
       }
-      const ownVerse = slotNumber(slots.verse);
+      // spokenVerse (PlayVerseIntent) takes any words: ones that aren't a verse number, like a
+      // trailing "por favor", are ignored rather than re-asked.
+      let spokenVerse = slotNumber(slots.spokenVerse);
+      let spokenChapter = slotNumber(slots.chapter);
+      // Over a hundred Spanish has no "y": "Salmo ciento diecinueve" can come as chapter
+      // "ciento" (100) and verse 19. In Salmos that reads as chapter 119.
+      if (spokenVerse !== undefined && spokenChapter === 100 && 100 + spokenVerse <= book.chapters) {
+        spokenChapter = 100 + spokenVerse;
+        spokenVerse = undefined;
+      }
+      const ownVerse = slotNumber(slots.verse) ?? spokenVerse;
       const fromPending = ownVerse === undefined && pending?.verse !== undefined;
       let verse = ownVerse ?? pending?.verse;
       const toVerse = slotNumber(slots.toVerse) ?? (fromPending ? pending!.toVerse : undefined);
       const toChapter = slotNumber(slots.toChapter);
-      const playIntent = fromPending ? (pending!.from ? "PlayFromVerseIntent" : "PlayIntent") : intent.name;
+      // PlayVerseIntent is PlayIntent with the verse in its own slot type (see scripts/model.ts).
+      const playIntent = fromPending
+        ? (pending!.from ? "PlayFromVerseIntent" : "PlayIntent")
+        : intent.name === "PlayVerseIntent" ? "PlayIntent" : intent.name;
       // A one-chapter book (Abdías, Judas…) can be asked for by verse alone.
-      let chapter = slotNumber(slots.chapter) ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
+      let chapter = spokenChapter ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
 
       // "Juan tres dieciséis" can reach us as chapter 316: split it into chapter and verse.
       if (chapter !== undefined && chapter > book.chapters && verse === undefined && toChapter === undefined) {
