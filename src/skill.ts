@@ -266,12 +266,12 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     return { url: chapter.url, title: `${name} ${chapter.chapter}` };
   };
 
-  const playFrom = async (pos: Position, offsetMs: number, intro?: string): Promise<AlexaResponseEnvelope> => {
+  // No spoken line before the audio: on an Echo it plays over the start of the reading.
+  const playFrom = async (pos: Position, offsetMs: number): Promise<AlexaResponseEnvelope> => {
     const res: AlexaResponseEnvelope = {
       version: "1.0",
       response: { directives: [playDirective(await audioFor(pos), pos, offsetMs, "REPLACE_ALL")], shouldEndSession: true },
     };
-    if (intro) res.response.outputSpeech = { type: "PlainText", text: intro };
     return res;
   };
 
@@ -349,8 +349,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
         const heard = intent.slots?.book?.value;
         return speak(heard ? `No encontré el libro ${heard}. ${ASK}` : ASK, { reprompt: ASK });
       }
-      const name = spokenName(book);
-      return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: book.chapters }, 0, `${name}, el libro completo.`);
+      return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: book.chapters }, 0);
     }
 
     case "PlayIntent":
@@ -396,7 +395,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       }
       if (chapter === undefined) {
         if (book.chapters === 1) {
-          return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: 1 }, 0, `${name}.`);
+          return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: 1 }, 0);
         }
         // Never guess the whole book: that's PlayBookIntent ("el libro de …").
         const ask = `¿Qué capítulo de ${name}? Por ejemplo: capítulo 1. Para todo el libro, di: todo el libro.`;
@@ -429,8 +428,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
         let to = Math.min(asked, lastVerse);
         while (data.verses[to] === undefined) to--;
         const pos = { book: book.num, chapter, endBook: book.num, endChapter: chapter, verses: { from: verse, to } };
-        const intro = to === verse ? `${name} ${chapter}, versículo ${verse}.` : `${name} ${chapter}, versículos ${verse} al ${to}.`;
-        return playFrom(pos, 0, intro);
+        return playFrom(pos, 0);
       }
       let end = chapter;
       if (verse === undefined && toChapter !== undefined) {
@@ -441,8 +439,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       }
       const pos = { book: book.num, chapter, endBook: book.num, endChapter: end };
       if (verse === undefined) {
-        const intro = end === chapter ? `${name}, capítulo ${chapter}.` : `${name}, capítulos ${chapter} al ${end}.`;
-        return playFrom(pos, 0, intro);
+        return playFrom(pos, 0);
       }
       const data = await load(book.num, chapter);
       const offset = data.verses[verse];
@@ -452,7 +449,6 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       return {
         version: "1.0",
         response: {
-          outputSpeech: { type: "PlainText", text: `${name} ${chapter}, desde el versículo ${verse}.` },
           directives: [playDirective({ url: data.url, title: `${name} ${chapter}` }, pos, offset, "REPLACE_ALL")],
           shouldEndSession: true,
         },
@@ -476,7 +472,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     case "AMAZON.PreviousIntent": {
       const pos = step(intent.name === "AMAZON.NextIntent" ? "next" : "previous");
       if (!pos) return speak("No hay otro capítulo en esa dirección.", { end: true });
-      return playFrom(pos, 0, `${spokenName(bookByNumber(pos.book)!)}, capítulo ${pos.chapter}.`);
+      return playFrom(pos, 0);
     }
 
     // A misheard answer or "ayuda" keeps the book (and verses) the question was waiting on.
