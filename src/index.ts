@@ -46,7 +46,7 @@ export function describeRequest(envelope: AlexaRequestEnvelope): string {
     for (const slot of Object.values(req.intent.slots ?? {})) {
       if (slot.value === undefined) continue;
       const match = slot.resolutions?.resolutionsPerAuthority?.find((a) => a.status?.code === "ER_SUCCESS_MATCH");
-      const resolved = match?.values?.[0]?.value.name;
+      const resolved = match?.values?.[0]?.value?.name;
       parts.push(`${slot.name}=${JSON.stringify(slot.value)}${resolved ? `→${JSON.stringify(resolved)}` : ""}`);
     }
   }
@@ -105,8 +105,8 @@ export async function handleFetch(request: Request, env: Env, hooks: Hooks = {})
     return json({ error: "unknown skill" }, 403);
   }
 
-  console.log(describeRequest(envelope));
   try {
+    console.log(describeRequest(envelope));
     const baseUrl = (env.PUBLIC_BASE_URL || `https://${request.headers.get("host") ?? url.host}`).replace(/\/+$/, "");
     return json(await handle(envelope, { baseUrl, ...hooks.deps }));
   } catch (err) {

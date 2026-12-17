@@ -21,7 +21,8 @@ export function normalize(text: string): string {
 
 /** Turns a spoken ordinal prefix ("primera de samuel", "second kings") into "1 samuel". */
 function canonical(text: string): string {
-  let t = normalize(text);
+  let t = normalize(text).replace(/^(?:el |la |los |las |the )(?=(?:libro de |book of )?(?:[123]|primer|segund|tercer|uno |dos |tres |first|second|third|i |ii |iii ))/, "");
+  t = t.replace(/^(?:el |la |the )?(?:libro de |book of )(?=[123] |primer|segund|tercer|uno |dos |tres |first|second|third)/, "");
   t = t.replace(/^(\d)(?:st|nd|rd|ro|ra|do|da|er|o|a)? (?:carta |epistola )?(?:a los |a las |de |a |of )?/, "$1 ");
   for (const [n, words] of Object.entries(ORDINALS)) {
     for (const w of [...words.es, ...words.en, n === "1" ? "i" : n === "2" ? "ii" : "iii"]) {

@@ -75,9 +75,16 @@ describe("books", () => {
     ["primera carta a los corintios", 46],
     ["segunda carta de pedro", 61],
     ["primera de juan", 62],
+    ["la primera carta de pedro", 60],
+    ["el libro de segunda de samuel", 10],
+    ["la segunda a timoteo", 55],
   ])("finds %s", (text, num) => expect(findBook(text)?.num).toBe(num));
 
   it("does not invent a book", () => expect(findBook("Mormón")).toBeUndefined());
+
+  it("resolves every name and synonym of every book to that book", () => {
+    for (const b of BOOKS) for (const name of synonyms(b)) expect(findBook(name)?.num, name).toBe(b.num);
+  });
 
   it("keeps Spanish synonyms Spanish", () => {
     expect(synonyms(BOOKS[8]!, "es")).not.toContain("first Samuel");
@@ -251,10 +258,27 @@ describe("handle", () => {
     const base = { fetcher, baseUrl: "https://alexa-biblia.example" };
     const res = await handle(intent("PlayIntent", { book: "dos timoteo", chapter: "314" }), base);
     expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/55/3/14-14.mp3");
-    const range = await handle(intent("PlayIntent", { book: "Juan", chapter: "34", toVerse: "6" }), base);
-    expect(play(range).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/43/3/4-6.mp3");
-    const none = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "60" }), base);
-    expect(none.response.outputSpeech?.text).toMatch(/^Ezequiel tiene 48 capítulos/);
+    const range = await handle(intent("PlayIntent", { book: "2 Timoteo", chapter: "34", toVerse: "6" }), base);
+    expect(play(range).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/55/3/4-6.mp3");
+    // A number that could just be a wrong chapter is still refused, not split.
+    for (const chapter of ["49", "60"]) {
+      const none = await handle(intent("PlayIntent", { book: "Ezequiel", chapter }), base);
+      expect(none.response.outputSpeech?.text).toMatch(/^Ezequiel tiene 48 capítulos/);
+    }
+  });
+
+  it("keeps trying splits when jw.org fails for one, and ignores huge numbers", async () => {
+    const { splitReference } = await import("../src/skill.ts");
+    const salmos = findBook("Salmos")!;
+    const calls: number[] = [];
+    const load = async (_b: number, chapter: number) => {
+      calls.push(chapter);
+      if (chapter === 1) throw new Error("down");
+      return { verses: { 5: 0 } as Record<number, number> };
+    };
+    expect(await splitReference(salmos, 1105, load)).toEqual({ chapter: 110, verse: 5 });
+    expect(calls).toEqual([1, 110]); // 11:05 is skipped: no verse starts with 0
+    expect(await splitReference(salmos, 1e21, load)).toBeUndefined();
   });
 
   it("plays a whole book", async () => {

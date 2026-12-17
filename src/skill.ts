@@ -182,13 +182,21 @@ export async function splitReference(
   load: (book: number, chapter: number) => Promise<{ verses: Record<number, number> }>,
 ): Promise<{ chapter: number; verse: number } | undefined> {
   const digits = String(n);
+  // Only a number that can't be a mistaken chapter: "Ezequiel cuarenta y nueve" stays a
+  // missing chapter, while 316 (or 15 in Rut) is two numbers run together.
+  if (!/^\d+$/.test(digits) || (n < 100 && n <= 2 * book.chapters)) return undefined;
+  // When two splits both exist (Romanos 121: 1:21 or 12:1) the shorter chapter wins.
   for (let i = 1; i < digits.length; i++) {
     if (digits[i] === "0") continue;
     const chapter = Number(digits.slice(0, i));
     const verse = Number(digits.slice(i));
     if (chapter < 1 || chapter > book.chapters) continue;
-    const data = await load(book.num, chapter);
-    if (data.verses[verse] !== undefined) return { chapter, verse };
+    try {
+      const data = await load(book.num, chapter);
+      if (data.verses[verse] !== undefined) return { chapter, verse };
+    } catch {
+      // jw.org failed for this chapter: try the next split.
+    }
   }
   return undefined;
 }
