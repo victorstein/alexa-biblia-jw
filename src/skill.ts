@@ -151,7 +151,8 @@ function playDirective(
 const HELP =
   "Dime un libro y un capítulo de la Biblia, por ejemplo: Ezequiel capítulo seis. " +
   "También puedes pedir un versículo, como Ezequiel seis versículo tres, " +
-  "varios versículos, como Ezequiel seis versículos del tres al seis, o un libro completo.";
+  "varios versículos, como Ezequiel seis versículos del tres al seis, " +
+  "o un libro completo, como el libro de Rut.";
 const ASK = "¿Qué libro y capítulo quieres escuchar?";
 
 // ---- Slots ----------------------------------------------------------------
@@ -169,6 +170,27 @@ function slotBook(slot: Slot | undefined): Book | undefined {
     if (book) return book;
   }
   return findBook(slot?.value);
+}
+
+/**
+ * Alexa often runs two spoken numbers together ("tres dieciséis" → 316). Splits such a
+ * number into a chapter and a verse that both exist, trying the shortest chapter first.
+ */
+export async function splitReference(
+  book: Book,
+  n: number,
+  load: (book: number, chapter: number) => Promise<{ verses: Record<number, number> }>,
+): Promise<{ chapter: number; verse: number } | undefined> {
+  const digits = String(n);
+  for (let i = 1; i < digits.length; i++) {
+    if (digits[i] === "0") continue;
+    const chapter = Number(digits.slice(0, i));
+    const verse = Number(digits.slice(i));
+    if (chapter < 1 || chapter > book.chapters) continue;
+    const data = await load(book.num, chapter);
+    if (data.verses[verse] !== undefined) return { chapter, verse };
+  }
+  return undefined;
 }
 
 // ---- Handler --------------------------------------------------------------
@@ -271,6 +293,16 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
 
   const intent = req.intent!;
   switch (intent.name) {
+    case "PlayBookIntent": {
+      const book = slotBook(intent.slots?.book);
+      if (!book) {
+        const heard = intent.slots?.book?.value;
+        return speak(heard ? `No encontré el libro ${heard}. ${ASK}` : ASK, { reprompt: ASK });
+      }
+      const name = spokenName(book);
+      return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: book.chapters }, 0, `${name}, el libro completo.`);
+    }
+
     case "PlayIntent":
     case "PlayFromVerseIntent": {
       const slots = intent.slots ?? {};
@@ -280,19 +312,35 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
         return speak(heard ? `No encontré el libro ${heard}. ${ASK}` : ASK, { reprompt: ASK });
       }
       const name = spokenName(book);
-      const verse = slotNumber(slots.verse);
+      // A number Alexa heard but couldn't read ("?") means the request didn't come through whole.
+      if (["chapter", "verse", "toChapter", "toVerse"].some((k) => slots[k]?.value && slotNumber(slots[k]) === undefined)) {
+        const ask = `No te entendí bien. Dime el libro, el capítulo y los versículos, por ejemplo: ${name} capítulo 1 versículos del 1 al 3.`;
+        return speak(ask, { reprompt: ask });
+      }
+      let verse = slotNumber(slots.verse);
       const toVerse = slotNumber(slots.toVerse);
       const toChapter = slotNumber(slots.toChapter);
       // A one-chapter book (Abdías, Judas…) can be asked for by verse alone.
-      const chapter = slotNumber(slots.chapter) ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
+      let chapter = slotNumber(slots.chapter) ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
+
+      // "Juan tres dieciséis" can reach us as chapter 316: split it into chapter and verse.
+      if (chapter !== undefined && chapter > book.chapters && verse === undefined && toChapter === undefined) {
+        const split = await splitReference(book, chapter, load);
+        if (split) ({ chapter, verse } = split);
+      }
 
       if (chapter === undefined && verse !== undefined) {
         // Alexa keeps no memory of the book and verse between turns, so ask for the whole reference.
-        const ask = `Dime también el capítulo, por ejemplo: ${name} capítulo 1 versículo ${verse}.`;
+        const ask = `Dime también el capítulo, por ejemplo: ${name} capítulo 1 versículo 1.`;
         return speak(ask, { reprompt: ask });
       }
       if (chapter === undefined) {
-        return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: book.chapters }, 0, `${name}, el libro completo.`);
+        if (book.chapters === 1) {
+          return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: 1 }, 0, `${name}.`);
+        }
+        // Never guess the whole book: that's PlayBookIntent ("el libro de …").
+        const ask = `¿Qué capítulo de ${name}? Por ejemplo: ${name} capítulo 1. Para todo el libro, di: el libro de ${name}.`;
+        return speak(ask, { reprompt: ask });
       }
       if (chapter < 1 || chapter > book.chapters) {
         return speak(`${name} tiene ${book.chapters} ${book.chapters === 1 ? "capítulo" : "capítulos"}. ${ASK}`, { reprompt: ASK });

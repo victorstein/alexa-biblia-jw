@@ -31,6 +31,20 @@ const intent = (name: string, slots: Record<string, string> = {}, extra: Partial
 
 const play = (res: Awaited<ReturnType<typeof handle>>) => res.response.directives?.[0] as any;
 
+describe("request log line", () => {
+  it("shows the intent and slots as heard, without ids", async () => {
+    const { describeRequest } = await import("../src/index.ts");
+    const env = intent("PlayIntent", { book: "segunda a timoteo", chapter: "316" });
+    env.request.locale = "es-MX";
+    env.request.intent!.slots!.book!.resolutions = {
+      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "2 Timoteo", id: "55" } }] }],
+    };
+    env.session = { application: { applicationId: "amzn1.ask.skill.x" } };
+    const line = describeRequest(env);
+    expect(line).toBe('alexa IntentRequest es-MX PlayIntent book="segunda a timoteo"→"2 Timoteo" chapter="316"');
+  });
+});
+
 describe("books", () => {
   it("has the 66 books with jw.org's chapter counts", () => {
     expect(BOOKS).toHaveLength(66);
@@ -55,6 +69,12 @@ describe("books", () => {
     ["el libro de Job", 18],
     ["Psalms", 19],
     ["second kings", 12],
+    ["Segunda a Timoteo", 55],
+    ["dos timoteo", 55],
+    ["primera a los corintios", 46],
+    ["primera carta a los corintios", 46],
+    ["segunda carta de pedro", 61],
+    ["primera de juan", 62],
   ])("finds %s", (text, num) => expect(findBook(text)?.num).toBe(num));
 
   it("does not invent a book", () => expect(findBook("Mormón")).toBeUndefined());
@@ -171,7 +191,7 @@ describe("handle", () => {
     const res = await handle(intent("PlayIntent", { book: "Judas", verse: "3", toVerse: "4" }), base);
     expect(play(res).audioItem.stream.token).toBe("nwt:65:1:65:1:v3-4");
     const ask = await handle(intent("PlayIntent", { book: "Ezequiel", verse: "3" }), base);
-    expect(ask.response.outputSpeech?.text).toBe("Dime también el capítulo, por ejemplo: Ezequiel capítulo 1 versículo 3.");
+    expect(ask.response.outputSpeech?.text).toBe("Dime también el capítulo, por ejemplo: Ezequiel capítulo 1 versículo 1.");
     expect(ask.response.shouldEndSession).toBe(false);
   });
 
@@ -212,14 +232,39 @@ describe("handle", () => {
     expect(play(res).audioItem.stream.token).toBe("nwt:26:6:26:8");
   });
 
+  it("asks for the chapter instead of playing a whole book, unless asked for the book", async () => {
+    const ask = await handle(intent("PlayIntent", { book: "Apocalipsis" }), { fetcher });
+    expect(ask.response.outputSpeech?.text).toMatch(/^¿Qué capítulo de Revelación\?/);
+    expect(ask.response.directives).toBeUndefined();
+    expect(ask.response.shouldEndSession).toBe(false);
+    const judas = await handle(intent("PlayIntent", { book: "Judas" }), { fetcher });
+    expect(play(judas).audioItem.stream.token).toBe("nwt:65:1:65:1");
+  });
+
+  it("re-asks when Alexa heard a number it couldn't read", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Apocalipsis", chapter: "21", verse: "?" }), { fetcher });
+    expect(res.response.outputSpeech?.text).toMatch(/^No te entendí bien/);
+    expect(res.response.directives).toBeUndefined();
+  });
+
+  it("splits two numbers Alexa ran together into chapter and verse", async () => {
+    const base = { fetcher, baseUrl: "https://alexa-biblia.example" };
+    const res = await handle(intent("PlayIntent", { book: "dos timoteo", chapter: "314" }), base);
+    expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/55/3/14-14.mp3");
+    const range = await handle(intent("PlayIntent", { book: "Juan", chapter: "34", toVerse: "6" }), base);
+    expect(play(range).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/43/3/4-6.mp3");
+    const none = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "60" }), base);
+    expect(none.response.outputSpeech?.text).toMatch(/^Ezequiel tiene 48 capítulos/);
+  });
+
   it("plays a whole book", async () => {
-    const res = await handle(intent("PlayIntent", { book: "Rut" }), { fetcher });
+    const res = await handle(intent("PlayBookIntent", { book: "Rut" }), { fetcher });
     expect(play(res).audioItem.stream.token).toBe("nwt:8:1:8:4");
     expect(res.response.outputSpeech?.text).toBe("Rut, el libro completo.");
   });
 
   it("says when a chapter does not exist", async () => {
-    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "49" }), { fetcher });
+    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "60" }), { fetcher });
     expect(res.response.outputSpeech?.text).toMatch(/^Ezequiel tiene 48 capítulos/);
     expect(res.response.shouldEndSession).toBe(false);
     expect(res.response.directives).toBeUndefined();

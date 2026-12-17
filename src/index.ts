@@ -33,6 +33,27 @@ export interface Hooks {
   deps?: Parameters<typeof handle>[1];
 }
 
+/**
+ * One log line per Alexa request: its type, the intent and each slot as Alexa heard it
+ * (raw value, and the book it resolved to). No user, device or session ids.
+ */
+export function describeRequest(envelope: AlexaRequestEnvelope): string {
+  const req = envelope.request;
+  const parts = [`alexa ${req.type}`];
+  if (req.locale) parts.push(req.locale);
+  if (req.intent) {
+    parts.push(req.intent.name);
+    for (const slot of Object.values(req.intent.slots ?? {})) {
+      if (slot.value === undefined) continue;
+      const match = slot.resolutions?.resolutionsPerAuthority?.find((a) => a.status?.code === "ER_SUCCESS_MATCH");
+      const resolved = match?.values?.[0]?.value.name;
+      parts.push(`${slot.name}=${JSON.stringify(slot.value)}${resolved ? `→${JSON.stringify(resolved)}` : ""}`);
+    }
+  }
+  if ("error" in req && req.error) parts.push(`error=${JSON.stringify(req.error)}`);
+  return parts.join(" ");
+}
+
 export async function handleFetch(request: Request, env: Env, hooks: Hooks = {}): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/health" && request.method === "GET") return new Response("ok\n");
@@ -84,6 +105,7 @@ export async function handleFetch(request: Request, env: Env, hooks: Hooks = {})
     return json({ error: "unknown skill" }, 403);
   }
 
+  console.log(describeRequest(envelope));
   try {
     const baseUrl = (env.PUBLIC_BASE_URL || `https://${request.headers.get("host") ?? url.host}`).replace(/\/+$/, "");
     return json(await handle(envelope, { baseUrl, ...hooks.deps }));
