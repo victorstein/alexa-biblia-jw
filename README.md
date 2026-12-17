@@ -1,6 +1,6 @@
 # alexa-biblia-jw
 
-A private (development-mode) Alexa skill, **Lector bíblico**, that plays the
+A private (development-mode) Alexa skill, **La Biblia** (invocation name "la biblia"), that plays the
 Spanish *Traducción del Nuevo Mundo* chapter audio straight from jw.org on an
 Echo: a whole book, a chapter, a range of chapters, one verse, a range of verses,
 or a chapter from a verse.

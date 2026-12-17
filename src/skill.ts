@@ -372,11 +372,21 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       }
       const name = spokenName(book);
       // A number Alexa heard but couldn't read ("?") means the request didn't come through whole.
-      if (["chapter", "verse", "spokenVerse", "toChapter", "toVerse"].some((k) => slots[k]?.value && slotNumber(slots[k]) === undefined)) {
+      if (["chapter", "verse", "toChapter", "toVerse"].some((k) => slots[k]?.value && slotNumber(slots[k]) === undefined)) {
         const ask = `No te entendí bien. Dime el capítulo y los versículos de ${name}, por ejemplo: capítulo 1 versículos del 1 al 3.`;
         return speak(ask, { reprompt: ask, pending: { book: book.num } });
       }
-      const ownVerse = slotNumber(slots.verse) ?? slotNumber(slots.spokenVerse);
+      // spokenVerse (PlayVerseIntent) takes any words: ones that aren't a verse number, like a
+      // trailing "por favor", are ignored rather than re-asked.
+      let spokenVerse = slotNumber(slots.spokenVerse);
+      let spokenChapter = slotNumber(slots.chapter);
+      // Over a hundred Spanish has no "y": "Salmo ciento diecinueve" can come as chapter
+      // "ciento" (100) and verse 19. In Salmos that reads as chapter 119.
+      if (spokenVerse !== undefined && spokenChapter === 100 && 100 + spokenVerse <= book.chapters) {
+        spokenChapter = 100 + spokenVerse;
+        spokenVerse = undefined;
+      }
+      const ownVerse = slotNumber(slots.verse) ?? spokenVerse;
       const fromPending = ownVerse === undefined && pending?.verse !== undefined;
       let verse = ownVerse ?? pending?.verse;
       const toVerse = slotNumber(slots.toVerse) ?? (fromPending ? pending!.toVerse : undefined);
@@ -386,7 +396,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
         ? (pending!.from ? "PlayFromVerseIntent" : "PlayIntent")
         : intent.name === "PlayVerseIntent" ? "PlayIntent" : intent.name;
       // A one-chapter book (Abdías, Judas…) can be asked for by verse alone.
-      let chapter = slotNumber(slots.chapter) ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
+      let chapter = spokenChapter ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
 
       // "Juan tres dieciséis" can reach us as chapter 316: split it into chapter and verse.
       if (chapter !== undefined && chapter > book.chapters && verse === undefined && toChapter === undefined) {
