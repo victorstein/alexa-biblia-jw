@@ -479,11 +479,18 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       return playFrom(pos, 0, `${spokenName(bookByNumber(pos.book)!)}, capítulo ${pos.chapter}.`);
     }
 
-    case "AMAZON.HelpIntent":
-      return speak(HELP, { reprompt: ASK });
+    // A misheard answer or "ayuda" keeps the book (and verses) the question was waiting on.
+    case "AMAZON.HelpIntent": {
+      const pending = pendingFrom(env);
+      const again = pending ? `¿Qué capítulo de ${spokenName(bookByNumber(pending.book)!)}?` : ASK;
+      return speak(`${HELP} ${pending ? again : ""}`.trim(), { reprompt: again, pending });
+    }
 
-    case "AMAZON.FallbackIntent":
-      return speak(`No entendí. ${ASK}`, { reprompt: ASK });
+    case "AMAZON.FallbackIntent": {
+      const pending = pendingFrom(env);
+      const again = pending ? `¿Qué capítulo de ${spokenName(bookByNumber(pending.book)!)}? Por ejemplo: capítulo 1.` : ASK;
+      return speak(`No entendí. ${again}`, { reprompt: again, pending });
+    }
 
     case "AMAZON.NavigateHomeIntent":
       return { version: "1.0", response: { shouldEndSession: true } };

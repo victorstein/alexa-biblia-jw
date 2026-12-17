@@ -69,7 +69,13 @@ const FOLLOW_UP_PATTERNS = [
   "del capítulo {chapter} al {toChapter}",
 ];
 
-const BOOK_FOLLOW_UP_PATTERNS = ["todo el libro", "el libro completo", "el libro entero", "todo"];
+const FROM_VERSE_FOLLOW_UP_PATTERNS = [
+  "capítulo {chapter} desde el versículo {verse}",
+  "{chapter} desde el versículo {verse}",
+  "capítulo {chapter} a partir del versículo {verse}",
+];
+
+const BOOK_FOLLOW_UP_PATTERNS = ["todo el libro", "el libro completo", "el libro entero"];
 
 // The whole book, only when asked for as a book.
 const BOOK_PATTERNS = [
@@ -129,7 +135,7 @@ export function model() {
               { name: "chapter", type: "AMAZON.NUMBER" },
               { name: "verse", type: "AMAZON.NUMBER" },
             ],
-            samples: samples(FROM_VERSE_PATTERNS),
+            samples: [...samples(FROM_VERSE_PATTERNS), ...FROM_VERSE_FOLLOW_UP_PATTERNS],
           },
           ...[
             "AMAZON.CancelIntent",

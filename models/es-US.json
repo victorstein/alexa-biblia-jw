@@ -628,8 +628,7 @@
             "que pongas todo {book}",
             "todo el libro",
             "el libro completo",
-            "el libro entero",
-            "todo"
+            "el libro entero"
           ]
         },
         {
@@ -732,7 +731,10 @@
             "que pongas {book} {chapter} a partir del versículo {verse}",
             "que pongas {book} capítulo {chapter} a partir del versículo {verse}",
             "que pongas desde el versículo {verse} de {book} {chapter}",
-            "que pongas {book} desde el versículo {verse}"
+            "que pongas {book} desde el versículo {verse}",
+            "capítulo {chapter} desde el versículo {verse}",
+            "{chapter} desde el versículo {verse}",
+            "capítulo {chapter} a partir del versículo {verse}"
           ]
         },
         {
