@@ -39,6 +39,7 @@ describe("validCertUrl", () => {
     "https://user@s3.amazonaws.com/echo.api/cert.pem",
     "https://s3.amazonaws.com/echo.api/echo-api-cert-12.pem?x=1",
     "https://s3.amazonaws.com/echo.api/echo-api-cert-12.pem#x",
+    "https://s3.amazonaws.com/echo.api/%65cho-api-cert-12.pem",
     "not a url",
   ])("rejects %s", (u) => expect(validCertUrl(u)).toBe(false));
 });

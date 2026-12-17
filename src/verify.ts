@@ -40,6 +40,7 @@ export function validCertUrl(raw: string): boolean {
     url.password === "" &&
     url.search === "" &&
     url.hash === "" &&
+    !url.pathname.includes("%") &&
     url.pathname.startsWith("/echo.api/")
   );
 }
@@ -142,8 +143,12 @@ function validAt(c: ParsedCert, now: Date): boolean {
 function dnsNames(c: ParsedCert): string[] {
   const ext = c.cert.tbsCertificate.extensions?.find((e) => e.extnID === id_ce_subjectAltName);
   if (!ext) return [];
-  const names = AsnConvert.parse(ext.extnValue.buffer, GeneralNames);
-  return names.map((n) => n.dNSName).filter((n): n is string => typeof n === "string");
+  try {
+    const names = AsnConvert.parse(ext.extnValue.buffer, GeneralNames);
+    return names.map((n) => n.dNSName).filter((n): n is string => typeof n === "string");
+  } catch {
+    throw new VerificationError("unparseable certificate names");
+  }
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -191,13 +196,21 @@ export async function verifyAlexaRequest(opts: VerifyOptions): Promise<void> {
   if (!opts.certUrl || !validCertUrl(opts.certUrl)) throw new VerificationError("bad certificate URL");
   if (!opts.signature) throw new VerificationError("missing signature");
 
-  const pem = await (opts.fetchChain ?? defaultFetchChain)(opts.certUrl);
-  const chain = pemToDers(pem).map(parse);
+  // The normalized URL is both what is fetched and the cache key.
+  const pem = await (opts.fetchChain ?? defaultFetchChain)(new URL(opts.certUrl).href);
+  let chain: ParsedCert[];
+  try {
+    chain = pemToDers(pem).map(parse);
+  } catch (err) {
+    if (err instanceof VerificationError) throw err;
+    throw new VerificationError("unreadable certificate chain");
+  }
   if (chain.length === 0) throw new VerificationError("empty certificate chain");
   const roots = (opts.rootsPem ?? TRUSTED_ROOTS_PEM).flatMap(pemToDers).map(parse);
 
   const leaf = chain[0]!;
   if (!dnsNames(leaf).includes(expectedName)) throw new VerificationError("certificate is not for Alexa");
+  if (isCa(leaf)) throw new VerificationError("certificate is not for Alexa");
 
   // Walk up from the leaf until a certificate is a trusted root or signed by one.
   // Only the certificates on that path must be valid now.
