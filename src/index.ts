@@ -58,7 +58,7 @@ export async function handleFetch(request: Request, env: Env, hooks: Hooks = {})
   }
 
   const now = hooks.now?.() ?? Date.now();
-  const sent = Date.parse(envelope.request?.timestamp ?? "");
+  const sent = Date.parse(envelope?.request?.timestamp ?? "");
   if (!Number.isFinite(sent) || Math.abs(now - sent) > MAX_AGE_MS) {
     console.warn("rejected request: stale or missing timestamp");
     return json({ error: "stale request" }, 400);

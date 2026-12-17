@@ -185,6 +185,14 @@ describe("handle", () => {
     expect(play(res).audioItem.stream).toMatchObject({ token: "nwt:26:6:26:8", offsetInMilliseconds: 61234 });
   });
 
+  it("starts a finished chapter over instead of resuming at its end", async () => {
+    const ctx = {
+      context: { AudioPlayer: { token: "nwt:26:6:26:6", offsetInMilliseconds: 300000, playerActivity: "FINISHED" } },
+    };
+    const res = await handle(intent("AMAZON.ResumeIntent", {}, ctx), { fetcher });
+    expect(play(res).audioItem.stream.offsetInMilliseconds).toBe(0);
+  });
+
   it("pauses with AudioPlayer.Stop", async () => {
     const res = await handle(intent("AMAZON.PauseIntent"), { fetcher });
     expect(res.response.directives).toEqual([{ type: "AudioPlayer.Stop" }]);

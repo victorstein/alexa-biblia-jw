@@ -37,6 +37,8 @@ describe("validCertUrl", () => {
     "https://s3.amazonaws.com:563/echo.api/echo-api-cert.pem",
     "https://s3.amazonaws.com/echo.api/../evil/cert.pem",
     "https://user@s3.amazonaws.com/echo.api/cert.pem",
+    "https://s3.amazonaws.com/echo.api/echo-api-cert-12.pem?x=1",
+    "https://s3.amazonaws.com/echo.api/echo-api-cert-12.pem#x",
     "not a url",
   ])("rejects %s", (u) => expect(validCertUrl(u)).toBe(false));
 });
@@ -85,5 +87,36 @@ describe("certificate parsing", () => {
     const ders = TRUSTED_ROOTS_PEM.flatMap(pemToDers);
     expect(ders).toHaveLength(2);
     for (const d of ders) expect(rawTbs(d).length).toBeGreaterThan(100);
+  });
+});
+
+// Amazon's real chain as served (leaf, Amazon RSA 2048 M01, Amazon Root CA 1
+// cross-signed by Starfield Services G2, Starfield Services G2 cross-signed by
+// Starfield Class 2, which isn't trusted here). The walk must stop at Amazon Root
+// CA 1 and get as far as the body signature.
+describe("Amazon's real certificate chain", () => {
+  const amazon = {
+    certUrl: "https://s3.amazonaws.com/echo.api/echo-api-cert-12.pem",
+    signature: btoa("not a real signature"),
+    body: new TextEncoder().encode("{}"),
+    fetchChain: async () => fx("amazon-echo-api-cert-12.pem"),
+  };
+
+  it("is trusted while the leaf is valid", async () => {
+    await expect(verifyAlexaRequest({ ...amazon, now: new Date("2023-06-01T00:00:00Z") })).rejects.toThrow(
+      /signature does not match/,
+    );
+  });
+
+  it("is refused once the leaf has expired", async () => {
+    await expect(verifyAlexaRequest({ ...amazon, now: new Date("2024-06-01T00:00:00Z") })).rejects.toThrow(/expired/);
+  });
+
+  it("is refused when an intermediate is dropped", async () => {
+    const [leaf, , ...rest] = fx("amazon-echo-api-cert-12.pem").split(/(?<=-----END CERTIFICATE-----)\s*/);
+    const broken = [leaf, ...rest].join("\n");
+    await expect(
+      verifyAlexaRequest({ ...amazon, fetchChain: async () => broken, now: new Date("2023-06-01T00:00:00Z") }),
+    ).rejects.toThrow(/broken certificate chain/);
   });
 });

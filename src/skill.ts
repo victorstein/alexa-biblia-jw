@@ -220,7 +220,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     }
 
     case "PlaybackController.PlayCommandIssued":
-      return current ? silentPlay(current, player?.offsetInMilliseconds ?? 0) : empty();
+      return current ? silentPlay(current, resumeOffset(player)) : empty();
     case "PlaybackController.PauseCommandIssued":
       return { version: "1.0", response: { directives: [{ type: "AudioPlayer.Stop" }] } };
     case "PlaybackController.NextCommandIssued": {
@@ -293,7 +293,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
 
     case "AMAZON.ResumeIntent":
       return current
-        ? playFrom(current, player?.offsetInMilliseconds ?? 0)
+        ? playFrom(current, resumeOffset(player))
         : speak("No hay ninguna lectura que reanudar.", { end: true });
 
     case "AMAZON.StartOverIntent":
@@ -318,6 +318,11 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     default:
       return speak("Eso no lo puedo hacer en esta lectura.", { end: true });
   }
+}
+
+/** Where to pick up: the saved offset, or the start once the chapter has finished. */
+function resumeOffset(player: { offsetInMilliseconds?: number; playerActivity?: string } | undefined): number {
+  return player?.playerActivity === "FINISHED" ? 0 : (player?.offsetInMilliseconds ?? 0);
 }
 
 /** The skill ID the request was sent to. */

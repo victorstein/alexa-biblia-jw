@@ -45,8 +45,26 @@ jobs:
             echo "::warning::DOKPLOY_DEPLOY_WEBHOOK is not set, so nothing was deployed. Deploy by hand in Dokploy."
           fi
 
-      - name: Connect to tailnet
+      # Dokploy deploys main's head, not this run's commit. If main has moved on
+      # (a newer commit whose own ci will decide), deploying now could ship a
+      # commit that hasn't passed, so skip.
+      - id: head
+        name: Check that main's head is the commit that passed
         if: steps.hook.outputs.set == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)
+          if [ "$head" = "$SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::main is at $head, not $SHA; that commit's ci run deploys it."
+          fi
+
+      - name: Connect to tailnet
+        if: steps.hook.outputs.set == 'true' && steps.head.outputs.current == 'true'
         uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade # v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -54,7 +72,7 @@ jobs:
           tags: tag:ci
 
       - name: Trigger the Dokploy deploy
-        if: steps.hook.outputs.set == 'true'
+        if: steps.hook.outputs.set == 'true' && steps.head.outputs.current == 'true'
         env:
           # The application's deploy webhook, http://<manager>:3000/api/deploy/<refreshToken>.
           # Set by hand; the token is a credential.
