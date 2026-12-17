@@ -1,0 +1,25 @@
+{
+  "name": "alexa-biblia-jw",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "models": "node scripts/gen-models.ts",
+    "books": "node scripts/fetch-books.mjs",
+    "check": "npm run typecheck && npm test",
+    "start": "node src/server.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@peculiar/asn1-schema": "^3.1.0",
+    "@peculiar/asn1-x509": "^3.1.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

@@ -1,0 +1,87 @@
+import { applicationId, handle, type AlexaRequestEnvelope } from "./skill.ts";
+import { VerificationError, verifyAlexaRequest } from "./verify.ts";
+
+export interface Env {
+  /** Comma-separated skill IDs (amzn1.ask.skill.…) this endpoint answers. Empty answers none. */
+  ALEXA_SKILL_IDS?: string;
+}
+
+const MAX_AGE_MS = 150_000;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json;charset=UTF-8" },
+  });
+}
+
+export function allowedIds(env: Env): Set<string> {
+  return new Set(
+    (env.ALEXA_SKILL_IDS ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+}
+
+export interface Hooks {
+  verify?: typeof verifyAlexaRequest;
+  now?: () => number;
+  deps?: Parameters<typeof handle>[1];
+}
+
+export async function handleFetch(request: Request, env: Env, hooks: Hooks = {}): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname === "/health" && request.method === "GET") return new Response("ok\n");
+  if (url.pathname !== "/" || request.method !== "POST") return new Response("Not found\n", { status: 404 });
+
+  const body = new Uint8Array(await request.arrayBuffer());
+  try {
+    await (hooks.verify ?? verifyAlexaRequest)({
+      certUrl: request.headers.get("SignatureCertChainUrl"),
+      signature: request.headers.get("Signature-256"),
+      body,
+    });
+  } catch (err) {
+    if (err instanceof VerificationError) {
+      console.warn(`rejected request: ${err.message}`);
+      return json({ error: "invalid signature" }, 400);
+    }
+    throw err;
+  }
+
+  let envelope: AlexaRequestEnvelope;
+  try {
+    envelope = JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return json({ error: "invalid JSON" }, 400);
+  }
+
+  const now = hooks.now?.() ?? Date.now();
+  const sent = Date.parse(envelope?.request?.timestamp ?? "");
+  if (!Number.isFinite(sent) || Math.abs(now - sent) > MAX_AGE_MS) {
+    console.warn("rejected request: stale or missing timestamp");
+    return json({ error: "stale request" }, 400);
+  }
+
+  const appId = applicationId(envelope);
+  if (!appId || !allowedIds(env).has(appId)) {
+    console.warn(`rejected request for skill ${appId ?? "(none)"}`);
+    return json({ error: "unknown skill" }, 403);
+  }
+
+  try {
+    return json(await handle(envelope, hooks.deps));
+  } catch (err) {
+    console.error(`request ${envelope.request.type} failed: ${(err as Error).message}`);
+    return json({
+      version: "1.0",
+      response: envelope.request.type.startsWith("AudioPlayer.") || envelope.request.type.startsWith("PlaybackController.")
+        ? {}
+        : {
+            outputSpeech: { type: "PlainText", text: "No pude obtener el audio de jw.org en este momento. Intenta de nuevo más tarde." },
+            shouldEndSession: true,
+          },
+    });
+  }
+}

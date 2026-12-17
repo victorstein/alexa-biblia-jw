@@ -1,0 +1,288 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it } from "vitest";
+import { BOOKS, findBook, synonyms } from "../src/books.ts";
+import { apiUrl, clearChapterCache, getChapter, parseChapter, parseTime } from "../src/jw.ts";
+import { decodeToken, encodeToken, handle, nextRef, previousRef, type AlexaRequestEnvelope, type Slot } from "../src/skill.ts";
+import { handleFetch } from "../src/index.ts";
+
+// A real jw.org pub-media answer for Ezequiel 6 (Spanish NWT).
+const EZE6 = JSON.parse(readFileSync(new URL("./fixtures/eze6.json", import.meta.url), "utf8"));
+
+/** Fake jw.org: answers any chapter with Ezequiel 6's shape, renumbered. */
+const fetcher = async (url: string) => {
+  const u = new URL(url);
+  const book = Number(u.searchParams.get("booknum"));
+  const track = Number(u.searchParams.get("track"));
+  const copy = structuredClone(EZE6);
+  const f = copy.files.S.MP3[0];
+  f.track = track;
+  f.title = `Capítulo ${track}`;
+  f.file.url = `https://cfp2.jw-cdn.org/a/x/1/o/nwt_${book}_S_${track}.mp3`;
+  return new Response(JSON.stringify(copy));
+};
+
+beforeEach(() => clearChapterCache());
+
+const intent = (name: string, slots: Record<string, string> = {}, extra: Partial<AlexaRequestEnvelope> = {}) => {
+  const s: Record<string, Slot> = {};
+  for (const [k, v] of Object.entries(slots)) s[k] = { name: k, value: v };
+  return { version: "1.0", request: { type: "IntentRequest", intent: { name, slots: s } }, ...extra } as AlexaRequestEnvelope;
+};
+
+const play = (res: Awaited<ReturnType<typeof handle>>) => res.response.directives?.[0] as any;
+
+describe("books", () => {
+  it("has the 66 books with jw.org's chapter counts", () => {
+    expect(BOOKS).toHaveLength(66);
+    expect(BOOKS.reduce((n, b) => n + b.chapters, 0)).toBe(1189);
+  });
+
+  it.each([
+    ["Ezequiel", 26],
+    ["ezequiel", 26],
+    ["Génesis", 1],
+    ["genesis", 1],
+    ["primera de samuel", 9],
+    ["primero samuel", 9],
+    ["1 Samuel", 9],
+    ["segunda de reyes", 12],
+    ["tercera de juan", 64],
+    ["Juan", 43],
+    ["Apocalipsis", 66],
+    ["Revelación", 66],
+    ["Cantares", 22],
+    ["salmo", 19],
+    ["el libro de Job", 18],
+    ["Psalms", 19],
+    ["second kings", 12],
+  ])("finds %s", (text, num) => expect(findBook(text)?.num).toBe(num));
+
+  it("does not invent a book", () => expect(findBook("Mormón")).toBeUndefined());
+
+  it("keeps Spanish synonyms Spanish", () => {
+    expect(synonyms(BOOKS[8]!, "es")).not.toContain("first Samuel");
+  });
+});
+
+describe("jw.org parsing", () => {
+  it("builds the API URL", () => {
+    expect(apiUrl(26, 6)).toBe(
+      "https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?pub=nwt&langwritten=S&booknum=26&track=6&fileformat=MP3&output=json",
+    );
+  });
+
+  it("reads the MP3 and verse markers", () => {
+    const c = parseChapter(EZE6, 26, 6);
+    expect(c.url).toBe("https://cfp2.jw-cdn.org/a/04bddd/1/o/nwt_26_Eze_S_06.mp3");
+    expect(c.verses[1]).toBe(2912);
+    expect(c.verses[3]).toBe(14122);
+    expect(c.durationMs).toBe(205192);
+  });
+
+  it("refuses audio from another host", () => {
+    const evil = structuredClone(EZE6);
+    evil.files.S.MP3[0].file.url = "https://evil.example.com/x.mp3";
+    expect(() => parseChapter(evil, 26, 6)).toThrow(/unexpected audio host/);
+  });
+
+  it("parses times", () => expect(parseTime("01:02:03.500")).toBe(3723500));
+});
+
+describe("tokens and navigation", () => {
+  it("round-trips a token", () => {
+    const p = { book: 26, chapter: 6, endBook: 26, endChapter: 8 };
+    expect(decodeToken(encodeToken(p))).toEqual(p);
+  });
+
+  it("rejects tokens outside the Bible", () => {
+    expect(decodeToken("nwt:26:49:26:49")).toBeUndefined();
+    expect(decodeToken("nwt:67:1:67:1")).toBeUndefined();
+    expect(decodeToken("other")).toBeUndefined();
+  });
+
+  it("crosses book boundaries", () => {
+    expect(nextRef(26, 48)).toEqual({ book: 27, chapter: 1 });
+    expect(nextRef(66, 22)).toBeUndefined();
+    expect(previousRef(27, 1)).toEqual({ book: 26, chapter: 48 });
+    expect(previousRef(1, 1)).toBeUndefined();
+  });
+});
+
+describe("handle", () => {
+  it("plays a chapter", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6" }), { fetcher });
+    expect(res.response.outputSpeech?.text).toBe("Ezequiel, capítulo 6.");
+    const d = play(res);
+    expect(d.type).toBe("AudioPlayer.Play");
+    expect(d.playBehavior).toBe("REPLACE_ALL");
+    expect(d.audioItem.stream).toMatchObject({ token: "nwt:26:6:26:6", offsetInMilliseconds: 0 });
+    expect(d.audioItem.metadata.title).toBe("Ezequiel 6");
+    expect(res.response.shouldEndSession).toBe(true);
+  });
+
+  it("prefers the slot's resolved id", async () => {
+    const env = intent("PlayIntent", { chapter: "1" });
+    env.request.intent!.slots!.book = {
+      name: "book",
+      value: "apocalipsis",
+      resolutions: { resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "Revelación", id: "66" } }] }] },
+    };
+    const res = await handle(env, { fetcher });
+    expect(play(res).audioItem.stream.token).toBe("nwt:66:1:66:1");
+    expect(res.response.outputSpeech?.text).toBe("Revelación, capítulo 1.");
+  });
+
+  it("starts at a verse", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), { fetcher });
+    expect(play(res).audioItem.stream.offsetInMilliseconds).toBe(14122);
+    expect(res.response.outputSpeech?.text).toBe("Ezequiel 6, desde el versículo 3.");
+  });
+
+  it("plays a range of chapters", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", toChapter: "8" }), { fetcher });
+    expect(play(res).audioItem.stream.token).toBe("nwt:26:6:26:8");
+  });
+
+  it("plays a whole book", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Rut" }), { fetcher });
+    expect(play(res).audioItem.stream.token).toBe("nwt:8:1:8:4");
+    expect(res.response.outputSpeech?.text).toBe("Rut, el libro completo.");
+  });
+
+  it("says when a chapter does not exist", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "49" }), { fetcher });
+    expect(res.response.outputSpeech?.text).toMatch(/^Ezequiel tiene 48 capítulos/);
+    expect(res.response.shouldEndSession).toBe(false);
+    expect(res.response.directives).toBeUndefined();
+  });
+
+  it("asks again for an unknown book", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Mormón", chapter: "1" }), { fetcher });
+    expect(res.response.outputSpeech?.text).toMatch(/No encontré el libro Mormón/);
+    expect(res.response.shouldEndSession).toBe(false);
+  });
+
+  it("enqueues the next chapter inside the range only", async () => {
+    const near = (token: string) =>
+      handle({ version: "1.0", request: { type: "AudioPlayer.PlaybackNearlyFinished", token } }, { fetcher });
+    const res = await near("nwt:26:6:26:8");
+    const d = play(res);
+    expect(d.playBehavior).toBe("ENQUEUE");
+    expect(d.audioItem.stream).toMatchObject({ token: "nwt:26:7:26:8", expectedPreviousToken: "nwt:26:6:26:8" });
+    expect(res.response.outputSpeech).toBeUndefined();
+    expect((await near("nwt:26:8:26:8")).response.directives).toBeUndefined();
+  });
+
+  it("goes to the next chapter, past the range end", async () => {
+    const ctx = { context: { AudioPlayer: { token: "nwt:26:48:26:48", offsetInMilliseconds: 5000 } } };
+    const res = await handle(intent("AMAZON.NextIntent", {}, ctx), { fetcher });
+    expect(play(res).audioItem.stream.token).toBe("nwt:27:1:27:1");
+  });
+
+  it("resumes where it paused", async () => {
+    const ctx = { context: { AudioPlayer: { token: "nwt:26:6:26:8", offsetInMilliseconds: 61234 } } };
+    const res = await handle(intent("AMAZON.ResumeIntent", {}, ctx), { fetcher });
+    expect(play(res).audioItem.stream).toMatchObject({ token: "nwt:26:6:26:8", offsetInMilliseconds: 61234 });
+  });
+
+  it("starts a finished chapter over instead of resuming at its end", async () => {
+    const ctx = {
+      context: { AudioPlayer: { token: "nwt:26:6:26:6", offsetInMilliseconds: 300000, playerActivity: "FINISHED" } },
+    };
+    const res = await handle(intent("AMAZON.ResumeIntent", {}, ctx), { fetcher });
+    expect(play(res).audioItem.stream.offsetInMilliseconds).toBe(0);
+  });
+
+  it("pauses with AudioPlayer.Stop", async () => {
+    const res = await handle(intent("AMAZON.PauseIntent"), { fetcher });
+    expect(res.response.directives).toEqual([{ type: "AudioPlayer.Stop" }]);
+  });
+
+  it("answers playback buttons without speech", async () => {
+    const res = await handle(
+      {
+        version: "1.0",
+        context: { AudioPlayer: { token: "nwt:26:6:26:6" } },
+        request: { type: "PlaybackController.NextCommandIssued" },
+      },
+      { fetcher },
+    );
+    expect(res.response.outputSpeech).toBeUndefined();
+    expect(res.response.shouldEndSession).toBeUndefined();
+    expect(play(res).audioItem.stream.token).toBe("nwt:26:7:26:7");
+  });
+
+  it("greets on launch and keeps the session open", async () => {
+    const res = await handle({ version: "1.0", request: { type: "LaunchRequest" } });
+    expect(res.response.shouldEndSession).toBe(false);
+    expect(res.response.reprompt).toBeDefined();
+  });
+});
+
+describe("handleFetch", () => {
+  const skill = "amzn1.ask.skill.test";
+  const ts = "2026-12-17T00:00:00Z";
+  const body = (appId: string, timestamp = ts) =>
+    JSON.stringify({
+      version: "1.0",
+      context: { System: { application: { applicationId: appId } } },
+      request: { type: "LaunchRequest", timestamp },
+    });
+  const req = (b: string) => new Request("https://x.example/", { method: "POST", body: b });
+  const hooks = { verify: async () => {}, now: () => Date.parse(ts) };
+
+  it("answers the configured skill", async () => {
+    const res = await handleFetch(req(body(skill)), { ALEXA_SKILL_IDS: skill }, hooks);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).response.shouldEndSession).toBe(false);
+  });
+
+  it("refuses another skill, and everything when none is configured", async () => {
+    expect((await handleFetch(req(body("amzn1.ask.skill.other")), { ALEXA_SKILL_IDS: skill }, hooks)).status).toBe(403);
+    expect((await handleFetch(req(body(skill)), {}, hooks)).status).toBe(403);
+  });
+
+  it("refuses stale requests", async () => {
+    const res = await handleFetch(req(body(skill, "2026-12-16T23:50:00Z")), { ALEXA_SKILL_IDS: skill }, hooks);
+    expect(res.status).toBe(400);
+  });
+
+  it("refuses unsigned requests with the real verifier", async () => {
+    const res = await handleFetch(req(body(skill)), { ALEXA_SKILL_IDS: skill }, { now: hooks.now });
+    expect(res.status).toBe(400);
+  });
+
+  it("serves a health check and nothing else", async () => {
+    expect((await handleFetch(new Request("https://x.example/health"), {})).status).toBe(200);
+    expect((await handleFetch(new Request("https://x.example/"), {})).status).toBe(404);
+  });
+});
+
+describe("chapter cache", () => {
+  it("asks jw.org once per chapter within a day, and again after", async () => {
+    let calls = 0;
+    const counting = async (url: string) => {
+      calls++;
+      return fetcher(url);
+    };
+    const t0 = 1_000_000;
+    await getChapter(26, 6, counting, t0);
+    await getChapter(26, 6, counting, t0 + 3600_000);
+    expect(calls).toBe(1);
+    await getChapter(26, 7, counting, t0);
+    expect(calls).toBe(2);
+    await getChapter(26, 6, counting, t0 + 25 * 3600_000);
+    expect(calls).toBe(3);
+  });
+
+  it("doesn't keep a failed answer", async () => {
+    let calls = 0;
+    const failing = async () => {
+      calls++;
+      return new Response("no", { status: 503 });
+    };
+    await expect(getChapter(1, 1, failing)).rejects.toThrow(/503/);
+    await expect(getChapter(1, 1, failing)).rejects.toThrow(/503/);
+    expect(calls).toBe(2);
+  });
+});
