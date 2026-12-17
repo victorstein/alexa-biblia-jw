@@ -1,6 +1,7 @@
 // Turns Alexa requests into speech and AudioPlayer directives.
 import { BOOKS, bookByNumber, findBook, spokenName, type Book } from "./books.ts";
-import { getChapter, type Chapter, type Fetcher } from "./jw.ts";
+import { clipPath, validClip } from "./clip.ts";
+import { getChapter, type Fetcher } from "./jw.ts";
 
 // ---- Minimal Alexa request / response types -------------------------------
 
@@ -45,24 +46,32 @@ export interface AlexaResponseEnvelope {
 
 // ---- Playback position, carried in the AudioPlayer token ------------------
 
-/** What is playing: the current chapter and the last chapter of the reading. */
+/**
+ * What is playing: the current chapter and the last chapter of the reading, or,
+ * for a verse range, one chapter and the first and last verse.
+ */
 export interface Position {
   book: number;
   chapter: number;
   endBook: number;
   endChapter: number;
+  verses?: { from: number; to: number };
 }
 
 export function encodeToken(p: Position): string {
-  return `nwt:${p.book}:${p.chapter}:${p.endBook}:${p.endChapter}`;
+  const base = `nwt:${p.book}:${p.chapter}:${p.endBook}:${p.endChapter}`;
+  return p.verses ? `${base}:v${p.verses.from}-${p.verses.to}` : base;
 }
 
 export function decodeToken(token: string | undefined): Position | undefined {
-  const m = token?.match(/^nwt:(\d+):(\d+):(\d+):(\d+)$/);
+  const m = token?.match(/^nwt:(\d+):(\d+):(\d+):(\d+)(?::v(\d+)-(\d+))?$/);
   if (!m) return undefined;
-  const [book, chapter, endBook, endChapter] = m.slice(1).map(Number) as [number, number, number, number];
+  const [book, chapter, endBook, endChapter] = m.slice(1, 5).map(Number) as [number, number, number, number];
   if (!validRef(book, chapter) || !validRef(endBook, endChapter)) return undefined;
-  return { book, chapter, endBook, endChapter };
+  if (m[5] === undefined) return { book, chapter, endBook, endChapter };
+  const verses = { from: Number(m[5]), to: Number(m[6]) };
+  if (endBook !== book || endChapter !== chapter || !validClip({ book, chapter, ...verses })) return undefined;
+  return { book, chapter, endBook, endChapter, verses };
 }
 
 function validRef(book: number, chapter: number): boolean {
@@ -108,26 +117,31 @@ function stop(): AlexaResponseEnvelope {
   return { version: "1.0", response: { directives: [{ type: "AudioPlayer.Stop" }], shouldEndSession: true } };
 }
 
+/** The audio to play and its title: jw.org's file, or this server's clip of a verse range. */
+interface Audio {
+  url: string;
+  title: string;
+}
+
 function playDirective(
-  chapter: Chapter,
+  audio: Audio,
   pos: Position,
   offsetMs: number,
   behavior: "REPLACE_ALL" | "ENQUEUE",
   expectedPreviousToken?: string,
 ): unknown {
-  const book = bookByNumber(chapter.book)!;
   return {
     type: "AudioPlayer.Play",
     playBehavior: behavior,
     audioItem: {
       stream: {
-        url: chapter.url,
+        url: audio.url,
         token: encodeToken(pos),
         offsetInMilliseconds: offsetMs,
         ...(expectedPreviousToken ? { expectedPreviousToken } : {}),
       },
       metadata: {
-        title: `${spokenName(book)} ${chapter.chapter}`,
+        title: audio.title,
         subtitle: "Traducción del Nuevo Mundo",
       },
     },
@@ -135,8 +149,9 @@ function playDirective(
 }
 
 const HELP =
-  "Dime un libro y un capítulo de la Biblia, por ejemplo: Ezequiel capítulo seis, " +
-  "o Salmos veintitrés versículo cuatro. También puedes pedir un libro completo.";
+  "Dime un libro y un capítulo de la Biblia, por ejemplo: Ezequiel capítulo seis. " +
+  "También puedes pedir un versículo, como Ezequiel seis versículo tres, " +
+  "varios versículos, como Ezequiel seis versículos del tres al seis, o un libro completo.";
 const ASK = "¿Qué libro y capítulo quieres escuchar?";
 
 // ---- Slots ----------------------------------------------------------------
@@ -160,6 +175,8 @@ function slotBook(slot: Slot | undefined): Book | undefined {
 
 export interface Deps {
   fetcher?: Fetcher;
+  /** This server's public origin, e.g. https://alexa-biblia.victor-stein.dev, for verse-range clips. */
+  baseUrl?: string;
 }
 
 export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promise<AlexaResponseEnvelope> {
@@ -168,11 +185,24 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
   const current = decodeToken(player?.token);
   const load = (book: number, chapter: number) => getChapter(book, chapter, deps.fetcher);
 
-  const playFrom = async (pos: Position, offsetMs: number, intro?: string): Promise<AlexaResponseEnvelope> => {
+  const audioFor = async (pos: Position): Promise<Audio> => {
+    const name = spokenName(bookByNumber(pos.book)!);
+    if (pos.verses) {
+      if (!deps.baseUrl) throw new Error("no public base URL for verse clips");
+      const { from, to } = pos.verses;
+      return {
+        url: `${deps.baseUrl}${clipPath({ book: pos.book, chapter: pos.chapter, from, to })}`,
+        title: `${name} ${pos.chapter}:${from === to ? from : `${from}-${to}`}`,
+      };
+    }
     const chapter = await load(pos.book, pos.chapter);
+    return { url: chapter.url, title: `${name} ${chapter.chapter}` };
+  };
+
+  const playFrom = async (pos: Position, offsetMs: number, intro?: string): Promise<AlexaResponseEnvelope> => {
     const res: AlexaResponseEnvelope = {
       version: "1.0",
-      response: { directives: [playDirective(chapter, pos, offsetMs, "REPLACE_ALL")], shouldEndSession: true },
+      response: { directives: [playDirective(await audioFor(pos), pos, offsetMs, "REPLACE_ALL")], shouldEndSession: true },
     };
     if (intro) res.response.outputSpeech = { type: "PlainText", text: intro };
     return res;
@@ -191,7 +221,8 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     if (!ref) return undefined;
     const stillInRange = order(ref.book, ref.chapter) <= order(current.endBook, current.endChapter);
     return {
-      ...ref,
+      book: ref.book,
+      chapter: ref.chapter,
       endBook: stillInRange ? current.endBook : ref.book,
       endChapter: stillInRange ? current.endChapter : ref.chapter,
     };
@@ -215,8 +246,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       const ref = nextRef(pos.book, pos.chapter);
       if (!ref) return empty();
       const nextPos = { ...ref, endBook: pos.endBook, endChapter: pos.endChapter };
-      const chapter = await load(ref.book, ref.chapter);
-      return { version: "1.0", response: { directives: [playDirective(chapter, nextPos, 0, "ENQUEUE", req.token)] } };
+      return { version: "1.0", response: { directives: [playDirective(await audioFor(nextPos), nextPos, 0, "ENQUEUE", req.token)] } };
     }
 
     case "PlaybackController.PlayCommandIssued":
@@ -241,7 +271,8 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
 
   const intent = req.intent!;
   switch (intent.name) {
-    case "PlayIntent": {
+    case "PlayIntent":
+    case "PlayFromVerseIntent": {
       const slots = intent.slots ?? {};
       const book = slotBook(slots.book);
       if (!book) {
@@ -249,18 +280,39 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
         return speak(heard ? `No encontré el libro ${heard}. ${ASK}` : ASK, { reprompt: ASK });
       }
       const name = spokenName(book);
-      const chapter = slotNumber(slots.chapter);
-      const toChapter = slotNumber(slots.toChapter);
       const verse = slotNumber(slots.verse);
+      const toVerse = slotNumber(slots.toVerse);
+      const toChapter = slotNumber(slots.toChapter);
+      // A one-chapter book (Abdías, Judas…) can be asked for by verse alone.
+      const chapter = slotNumber(slots.chapter) ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
 
+      if (chapter === undefined && verse !== undefined) {
+        const ask = `¿De qué capítulo de ${name}?`;
+        return speak(ask, { reprompt: ask });
+      }
       if (chapter === undefined) {
         return playFrom({ book: book.num, chapter: 1, endBook: book.num, endChapter: book.chapters }, 0, `${name}, el libro completo.`);
       }
       if (chapter < 1 || chapter > book.chapters) {
         return speak(`${name} tiene ${book.chapters} ${book.chapters === 1 ? "capítulo" : "capítulos"}. ${ASK}`, { reprompt: ASK });
       }
+      if (verse !== undefined && intent.name === "PlayIntent") {
+        // One verse, or a verse range: a clip that stops at the end of the last verse.
+        const to = toVerse ?? verse;
+        if (to < verse) {
+          return speak(`No puedo ir del versículo ${verse} al ${to}. ${ASK}`, { reprompt: ASK });
+        }
+        const data = await load(book.num, chapter);
+        const missing = [verse, to].find((v) => data.verses[v] === undefined);
+        if (missing !== undefined) {
+          return speak(`No encontré el versículo ${missing} en ${name} ${chapter}. ${ASK}`, { reprompt: ASK });
+        }
+        const pos = { book: book.num, chapter, endBook: book.num, endChapter: chapter, verses: { from: verse, to } };
+        const intro = to === verse ? `${name} ${chapter}, versículo ${verse}.` : `${name} ${chapter}, versículos ${verse} al ${to}.`;
+        return playFrom(pos, 0, intro);
+      }
       let end = chapter;
-      if (toChapter !== undefined) {
+      if (verse === undefined && toChapter !== undefined) {
         if (toChapter < chapter || toChapter > book.chapters) {
           return speak(`No puedo ir del capítulo ${chapter} al ${toChapter} de ${name}. ${ASK}`, { reprompt: ASK });
         }
@@ -280,7 +332,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
         version: "1.0",
         response: {
           outputSpeech: { type: "PlainText", text: `${name} ${chapter}, desde el versículo ${verse}.` },
-          directives: [playDirective(data, pos, offset, "REPLACE_ALL")],
+          directives: [playDirective({ url: data.url, title: `${name} ${chapter}` }, pos, offset, "REPLACE_ALL")],
           shouldEndSession: true,
         },
       };

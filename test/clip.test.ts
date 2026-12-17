@@ -1,0 +1,157 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it } from "vitest";
+import { clearClipCache, clipTimes, findFrame, frameHeader, parseClipPath, parseRange } from "../src/clip.ts";
+import { handleFetch } from "../src/index.ts";
+import { clearChapterCache, parseChapter } from "../src/jw.ts";
+
+const EZE6 = JSON.parse(readFileSync(new URL("./fixtures/eze6.json", import.meta.url), "utf8"));
+const MP3_URL = "https://cfp2.jw-cdn.org/a/x/1/o/nwt_26_Eze_S_06.mp3";
+
+// A fake jw.org MP3 shaped like the real one: an ID3 tag, then constant-bitrate
+// 64 kbps / 48 kHz MPEG-1 layer III frames of 192 bytes (8 bytes per millisecond).
+const ID3_BODY = 100;
+const FRAME = 192;
+const FRAMES = 8550;
+function fakeMp3(): Uint8Array {
+  const b = new Uint8Array(10 + ID3_BODY + FRAMES * FRAME);
+  b.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, ID3_BODY]);
+  for (let i = 0; i < FRAMES; i++) b.set([0xff, 0xfb, 0x54, 0xc4], 10 + ID3_BODY + i * FRAME);
+  return b;
+}
+const MP3 = fakeMp3();
+const AUDIO_START = 10 + ID3_BODY;
+
+let requests: string[] = [];
+const fetcher = async (url: string, init?: RequestInit) => {
+  if (url.startsWith("https://b.jw-cdn.org/")) {
+    const copy = structuredClone(EZE6);
+    copy.files.S.MP3[0].file.url = MP3_URL;
+    return new Response(JSON.stringify(copy));
+  }
+  if (url !== MP3_URL) return new Response("no", { status: 404 });
+  const range = new Headers(init?.headers).get("range");
+  requests.push(range ?? "none");
+  const m = range?.match(/^bytes=(\d+)-(\d+)$/);
+  if (!m) return new Response(MP3);
+  const a = Number(m[1]);
+  const b = Math.min(Number(m[2]), MP3.length - 1);
+  return new Response(MP3.slice(a, b + 1), {
+    status: 206,
+    headers: { "content-range": `bytes ${a}-${b}/${MP3.length}` },
+  });
+};
+
+beforeEach(() => {
+  clearChapterCache();
+  clearClipCache();
+  requests = [];
+});
+
+const get = (path: string, headers: Record<string, string> = {}, method = "GET") =>
+  handleFetch(new Request(`https://alexa-biblia.example${path}`, { method, headers }), {}, { deps: { fetcher } });
+
+describe("clip paths", () => {
+  it("parses only real book and chapter numbers and forward ranges", () => {
+    expect(parseClipPath("/clip/26/6/3-6.mp3")).toEqual({ book: 26, chapter: 6, from: 3, to: 6 });
+    expect(parseClipPath("/clip/26/49/3-6.mp3")).toBeUndefined();
+    expect(parseClipPath("/clip/67/1/1-2.mp3")).toBeUndefined();
+    expect(parseClipPath("/clip/26/6/6-3.mp3")).toBeUndefined();
+    expect(parseClipPath("/clip/26/6/0-3.mp3")).toBeUndefined();
+    expect(parseClipPath("/clip/26/6/3-6.mp3/x")).toBeUndefined();
+    expect(parseClipPath("/clip/26/6/3-6")).toBeUndefined();
+  });
+});
+
+describe("clip times", () => {
+  const ch = parseChapter(EZE6, 26, 6);
+  it("ends at the start of the verse after the range", () => {
+    expect(clipTimes(ch, 3, 6)).toEqual({ startMs: 14122, endMs: 77098 });
+    expect(clipTimes(ch, 3, 3)).toEqual({ startMs: 14122, endMs: 37056 });
+  });
+  it("runs to the end of the chapter from its last verse", () => {
+    expect(clipTimes(ch, 13, 14)).toEqual({ startMs: 161408, endMs: undefined });
+  });
+  it("refuses verses that aren't there", () => {
+    expect(clipTimes(ch, 3, 15)).toBeUndefined();
+    expect(clipTimes(ch, 15, 15)).toBeUndefined();
+  });
+});
+
+describe("MP3 frames", () => {
+  it("reads a 64 kbps 48 kHz layer III header", () => {
+    expect(frameHeader(MP3, AUDIO_START)).toEqual({ version: 3, sampleRate: 48000, kbps: 64, length: 192 });
+    expect(frameHeader(MP3, AUDIO_START + 1)).toBeUndefined();
+  });
+  it("skips a false sync that isn't followed by a frame", () => {
+    const like = frameHeader(MP3, AUDIO_START)!;
+    const b = MP3.slice(AUDIO_START + 50, AUDIO_START + 50 + 1000);
+    b.set([0xff, 0xfb, 0x54, 0xc4], 10); // a lone header-looking pattern
+    expect(findFrame(b, like)).toBe(FRAME - 50);
+  });
+});
+
+describe("GET /clip", () => {
+  it("serves the bytes of a verse range, starting on a frame", async () => {
+    const res = await get("/clip/26/6/3-6.mp3");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("audio/mpeg");
+    const start = AUDIO_START + Math.ceil((14122 * 8) / FRAME) * FRAME; // first frame at or after 14.122 s
+    const end = AUDIO_START + 77098 * 8 - 1;
+    const body = new Uint8Array(await res.arrayBuffer());
+    expect(Number(res.headers.get("content-length"))).toBe(end - start + 1);
+    expect(body.length).toBe(end - start + 1);
+    expect([...body.slice(0, 4)]).toEqual([0xff, 0xfb, 0x54, 0xc4]);
+    expect(body).toEqual(MP3.slice(start, end + 1));
+  });
+
+  it("serves the last verse to the end of the file", async () => {
+    const res = await get("/clip/26/6/14-14.mp3");
+    const body = new Uint8Array(await res.arrayBuffer());
+    expect(body[body.length - 1]).toBe(MP3[MP3.length - 1]);
+  });
+
+  it("answers byte ranges inside the clip", async () => {
+    const full = new Uint8Array(await (await get("/clip/26/6/3-6.mp3")).arrayBuffer());
+    const res = await get("/clip/26/6/3-6.mp3", { range: "bytes=100-199" });
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe(`bytes 100-199/${full.length}`);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(full.slice(100, 200));
+    const bad = await get("/clip/26/6/3-6.mp3", { range: `bytes=${full.length}-` });
+    expect(bad.status).toBe(416);
+  });
+
+  it("answers HEAD without fetching the audio, and caches the layout", async () => {
+    await get("/clip/26/6/3-6.mp3", {}, "HEAD");
+    const before = requests.length;
+    const head = await get("/clip/26/6/3-6.mp3", {}, "HEAD");
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+    expect(requests.length).toBe(before);
+  });
+
+  it("404s a verse that isn't in the chapter and a malformed path", async () => {
+    expect((await get("/clip/26/6/3-40.mp3")).status).toBe(404);
+    expect((await get("/clip/26/6/abc.mp3")).status).toBe(404);
+  });
+
+  it("502s when jw.org won't serve a byte range", async () => {
+    const res = await handleFetch(new Request("https://x/clip/26/6/3-6.mp3"), {}, {
+      deps: { fetcher: async (url: string, init?: RequestInit) => (url === MP3_URL ? new Response(MP3) : fetcher(url, init)) },
+    });
+    expect(res.status).toBe(502);
+  });
+});
+
+describe("parseRange", () => {
+  it.each([
+    [null, undefined],
+    ["bytes=0-9", { a: 0, b: 9 }],
+    ["bytes=90-", { a: 90, b: 99 }],
+    ["bytes=-10", { a: 90, b: 99 }],
+    ["bytes=50-500", { a: 50, b: 99 }],
+    ["bytes=100-", null],
+    ["bytes=9-3", null],
+    ["bytes=0-1,5-6", null],
+    ["items=0-1", null],
+  ])("%s", (header, expected) => expect(parseRange(header, 100)).toEqual(expected));
+});

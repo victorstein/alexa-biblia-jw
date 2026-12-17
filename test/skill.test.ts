@@ -94,6 +94,14 @@ describe("tokens and navigation", () => {
     expect(decodeToken(encodeToken(p))).toEqual(p);
   });
 
+  it("round-trips a verse-range token and rejects a bad one", () => {
+    const p = { book: 26, chapter: 6, endBook: 26, endChapter: 6, verses: { from: 3, to: 6 } };
+    expect(decodeToken(encodeToken(p))).toEqual(p);
+    expect(decodeToken("nwt:26:6:26:8:v3-6")).toBeUndefined();
+    expect(decodeToken("nwt:26:6:26:6:v6-3")).toBeUndefined();
+    expect(decodeToken("nwt:26:6:26:6:v0-3")).toBeUndefined();
+  });
+
   it("rejects tokens outside the Bible", () => {
     expect(decodeToken("nwt:26:49:26:49")).toBeUndefined();
     expect(decodeToken("nwt:67:1:67:1")).toBeUndefined();
@@ -132,10 +140,68 @@ describe("handle", () => {
     expect(res.response.outputSpeech?.text).toBe("Revelación, capítulo 1.");
   });
 
-  it("starts at a verse", async () => {
-    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), { fetcher });
-    expect(play(res).audioItem.stream.offsetInMilliseconds).toBe(14122);
+  it("starts at a verse and reads on", async () => {
+    const res = await handle(intent("PlayFromVerseIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), { fetcher });
+    expect(play(res).audioItem.stream).toMatchObject({ offsetInMilliseconds: 14122, token: "nwt:26:6:26:6" });
+    expect(play(res).audioItem.stream.url).toMatch(/^https:\/\/cfp2\.jw-cdn\.org\//);
     expect(res.response.outputSpeech?.text).toBe("Ezequiel 6, desde el versículo 3.");
+  });
+
+  const base = { fetcher, baseUrl: "https://alexa-biblia.example" };
+
+  it("plays a range of verses from a clip that stops at the last one", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3", toVerse: "6" }), base);
+    const d = play(res);
+    expect(d.audioItem.stream).toMatchObject({
+      url: "https://alexa-biblia.example/clip/26/6/3-6.mp3",
+      token: "nwt:26:6:26:6:v3-6",
+      offsetInMilliseconds: 0,
+    });
+    expect(d.audioItem.metadata.title).toBe("Ezequiel 6:3-6");
+    expect(res.response.outputSpeech?.text).toBe("Ezequiel 6, versículos 3 al 6.");
+  });
+
+  it("plays one verse", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), base);
+    expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");
+    expect(res.response.outputSpeech?.text).toBe("Ezequiel 6, versículo 3.");
+  });
+
+  it("reads a one-chapter book by verse alone, and asks for the chapter otherwise", async () => {
+    const res = await handle(intent("PlayIntent", { book: "Judas", verse: "3", toVerse: "4" }), base);
+    expect(play(res).audioItem.stream.token).toBe("nwt:65:1:65:1:v3-4");
+    const ask = await handle(intent("PlayIntent", { book: "Ezequiel", verse: "3" }), base);
+    expect(ask.response.outputSpeech?.text).toBe("¿De qué capítulo de Ezequiel?");
+    expect(ask.response.shouldEndSession).toBe(false);
+  });
+
+  it("refuses a backwards or missing verse range", async () => {
+    const back = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "6", toVerse: "3" }), base);
+    expect(back.response.outputSpeech?.text).toMatch(/^No puedo ir del versículo 6 al 3/);
+    const missing = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3", toVerse: "40" }), base);
+    expect(missing.response.outputSpeech?.text).toMatch(/^No encontré el versículo 40 en Ezequiel 6/);
+    expect(missing.response.directives).toBeUndefined();
+  });
+
+  it("resumes a verse range on its clip, and doesn't enqueue after it", async () => {
+    const ctx = { context: { AudioPlayer: { token: "nwt:26:6:26:6:v3-6", offsetInMilliseconds: 4000 } } };
+    const res = await handle(intent("AMAZON.ResumeIntent", {}, ctx), base);
+    expect(play(res).audioItem.stream).toMatchObject({
+      url: "https://alexa-biblia.example/clip/26/6/3-6.mp3",
+      offsetInMilliseconds: 4000,
+    });
+    const near = await handle(
+      { version: "1.0", request: { type: "AudioPlayer.PlaybackNearlyFinished", token: "nwt:26:6:26:6:v3-6" } },
+      base,
+    );
+    expect(near.response.directives).toBeUndefined();
+  });
+
+  it("goes from a verse range to the whole next chapter", async () => {
+    const ctx = { context: { AudioPlayer: { token: "nwt:26:6:26:6:v3-6" } } };
+    const res = await handle(intent("AMAZON.NextIntent", {}, ctx), base);
+    expect(play(res).audioItem.stream.token).toBe("nwt:26:7:26:7");
+    expect(play(res).audioItem.stream.url).toMatch(/jw-cdn\.org/);
   });
 
   it("plays a range of chapters", async () => {
