@@ -196,6 +196,26 @@ describe("handle", () => {
     expect(res.response.outputSpeech).toBeUndefined();
   });
 
+  it("plays one verse said right after the chapter (PlayVerseIntent, spoken verse slot)", async () => {
+    const env = intent("PlayVerseIntent", { book: "Ezequiel", chapter: "6", spokenVerse: "tres" });
+    env.request.intent!.slots!.spokenVerse!.resolutions = {
+      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "tres", id: "3" } }] }],
+    };
+    const res = await handle(env, base);
+    expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");
+    expect(res.response.outputSpeech).toBeUndefined();
+  });
+
+  it("re-asks when the spoken verse slot holds a number it can't read", async () => {
+    const env = intent("PlayVerseIntent", { book: "Ezequiel", chapter: "6", spokenVerse: "doscientos" });
+    env.request.intent!.slots!.spokenVerse!.resolutions = {
+      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_NO_MATCH" } }],
+    };
+    const res = await handle(env, base);
+    expect(res.response.directives).toBeUndefined();
+    expect(res.response.outputSpeech?.text).toContain("No te entendí bien");
+  });
+
   it("plays one verse", async () => {
     const res = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), base);
     expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LOCALES, INVOCATION, model, modelText } from "../scripts/model.ts";
+import { LOCALES, INVOCATION, MAX_VERSE, model, modelText, spanishNumber } from "../scripts/model.ts";
 
 describe("interaction model", () => {
   it.each(LOCALES)("models/%s.json is up to date (run npm run models)", (locale) => {
@@ -23,5 +23,22 @@ describe("interaction model", () => {
     expect(values).toHaveLength(66);
     const all = values.flatMap((v) => [v.name.value, ...v.name.synonyms].map((n) => n.toLowerCase()));
     expect(new Set(all).size).toBe(all.length);
+  });
+});
+
+describe("spoken verse numbers", () => {
+  it("writes the numbers in Spanish words", () => {
+    expect([1, 16, 18, 21, 22, 30, 31, 83, 100, 101, 116, 119, 176].map(spanishNumber)).toEqual([
+      "uno", "dieciséis", "dieciocho", "veintiuno", "veintidós", "treinta", "treinta y uno",
+      "ochenta y tres", "cien", "ciento uno", "ciento dieciséis", "ciento diecinueve", "ciento setenta y seis",
+    ]);
+  });
+
+  it("lists every verse number once, with its digits as a synonym", () => {
+    const type = model().interactionModel.languageModel.types.find((t) => t.name === "VERSE_NUMBER")!;
+    expect(type.values).toHaveLength(MAX_VERSE);
+    const all = type.values.flatMap((v) => [v.name.value, ...v.name.synonyms]);
+    expect(new Set(all).size).toBe(all.length);
+    expect(type.values[17]).toEqual({ id: "18", name: { value: "dieciocho", synonyms: ["18"] } });
   });
 });
