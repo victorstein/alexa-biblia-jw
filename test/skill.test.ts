@@ -43,6 +43,14 @@ describe("request log line", () => {
     const line = describeRequest(env);
     expect(line).toBe('alexa IntentRequest es-MX PlayIntent book="segunda a timoteo"→"2 Timoteo" chapter="316"');
   });
+
+  it("shows the book waiting in the session, and drops a malformed one", async () => {
+    const { describeRequest } = await import("../src/index.ts");
+    const ok = intent("PlayIntent", { chapter: "21" }, { session: { user: { userId: "u" }, attributes: { pending: { book: 66, extra: "x" } } } as any });
+    expect(describeRequest(ok)).toBe('alexa IntentRequest PlayIntent chapter="21" pending={"book":66}');
+    const bad = intent("PlayIntent", { chapter: "21" }, { session: { attributes: { pending: { book: "a b" } } } });
+    expect(describeRequest(bad)).toBe('alexa IntentRequest PlayIntent chapter="21"');
+  });
 });
 
 describe("books", () => {
@@ -198,7 +206,7 @@ describe("handle", () => {
     const res = await handle(intent("PlayIntent", { book: "Judas", verse: "3", toVerse: "4" }), base);
     expect(play(res).audioItem.stream.token).toBe("nwt:65:1:65:1:v3-4");
     const ask = await handle(intent("PlayIntent", { book: "Ezequiel", verse: "3" }), base);
-    expect(ask.response.outputSpeech?.text).toBe("Dime también el capítulo, por ejemplo: Ezequiel capítulo 1 versículo 1.");
+    expect(ask.response.outputSpeech?.text).toBe("¿De qué capítulo de Ezequiel? Por ejemplo: capítulo 1.");
     expect(ask.response.shouldEndSession).toBe(false);
   });
 
@@ -246,6 +254,71 @@ describe("handle", () => {
     expect(ask.response.shouldEndSession).toBe(false);
     const judas = await handle(intent("PlayIntent", { book: "Judas" }), { fetcher });
     expect(play(judas).audioItem.stream.token).toBe("nwt:65:1:65:1");
+  });
+
+  it("keeps the book in the session so the answer to the question completes it", async () => {
+    const base = { fetcher, baseUrl: "https://alexa-biblia.example" };
+    const session = (r: Awaited<ReturnType<typeof handle>>) => ({ session: { attributes: r.sessionAttributes } });
+    const ask = await handle(intent("PlayIntent", { book: "Apocalipsis" }), base);
+    expect(ask.sessionAttributes).toEqual({ pending: { book: 66 } });
+    const chapter = await handle(intent("PlayIntent", { chapter: "21" }, session(ask)), base);
+    expect(play(chapter).audioItem.stream.token).toBe("nwt:66:21:66:21");
+    const verses = await handle(intent("PlayIntent", { chapter: "21", verse: "3", toVerse: "4" }, session(ask)), base);
+    expect(play(verses).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/66/21/3-4.mp3");
+    const whole = await handle(intent("PlayBookIntent", {}, session(ask)), base);
+    expect(play(whole).audioItem.stream.token).toBe("nwt:66:1:66:22");
+    // A book named in the answer wins over the one waiting.
+    const other = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6" }, session(ask)), base);
+    expect(play(other).audioItem.stream.token).toBe("nwt:26:6:26:6");
+    // Without the session, a chapter alone asks for the book again.
+    const lost = await handle(intent("PlayIntent", { chapter: "21" }), base);
+    expect(lost.response.outputSpeech?.text).toBe("¿Qué libro y capítulo quieres escuchar?");
+    expect(lost.sessionAttributes).toBeUndefined();
+  });
+
+  it("keeps the verses too when only the chapter was missing", async () => {
+    const base = { fetcher, baseUrl: "https://alexa-biblia.example" };
+    const session = (r: Awaited<ReturnType<typeof handle>>) => ({ session: { attributes: r.sessionAttributes } });
+    const ask = await handle(intent("PlayIntent", { book: "Ezequiel", verse: "3", toVerse: "6" }), base);
+    expect(ask.sessionAttributes).toEqual({ pending: { book: 26, verse: 3, toVerse: 6 } });
+    const res = await handle(intent("PlayIntent", { chapter: "6" }, session(ask)), base);
+    expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-6.mp3");
+    const from = await handle(intent("PlayFromVerseIntent", { book: "Ezequiel", verse: "3" }), base);
+    expect(from.sessionAttributes).toEqual({ pending: { book: 26, verse: 3, from: true } });
+    const fromRes = await handle(intent("PlayIntent", { chapter: "6" }, session(from)), base);
+    expect(play(fromRes).audioItem.stream.token).toBe("nwt:26:6:26:6");
+    expect(play(fromRes).audioItem.stream.offsetInMilliseconds).toBeGreaterThan(0);
+    // A chapter out of range asks again and keeps the book.
+    const tooFar = await handle(intent("PlayIntent", { chapter: "60" }, session(ask)), base);
+    expect(tooFar.response.outputSpeech?.text).toMatch(/^Ezequiel tiene 48 capítulos/);
+    expect(tooFar.sessionAttributes).toEqual({ pending: { book: 26, verse: 3, toVerse: 6 } });
+    // The answer's own verses replace the waiting ones.
+    const own = await handle(intent("PlayIntent", { chapter: "6", verse: "7" }, session(ask)), base);
+    expect(play(own).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/7-7.mp3");
+    // "capítulo seis desde el versículo tres" after a question plays on from the verse.
+    const book = await handle(intent("PlayIntent", { book: "Ezequiel" }), base);
+    const on = await handle(intent("PlayFromVerseIntent", { chapter: "6", verse: "3" }, session(book)), base);
+    expect(play(on).audioItem.stream.token).toBe("nwt:26:6:26:6");
+    expect(play(on).audioItem.stream.offsetInMilliseconds).toBeGreaterThan(0);
+    // A number Alexa couldn't read re-asks and keeps the book.
+    const unread = await handle(intent("PlayIntent", { chapter: "?" }, session(book)), base);
+    expect(unread.sessionAttributes).toEqual({ pending: { book: 26 } });
+    // Help and a misheard answer keep the question; without one they keep nothing.
+    for (const name of ["AMAZON.HelpIntent", "AMAZON.FallbackIntent"]) {
+      const kept = await handle(intent(name, {}, session(ask)), base);
+      expect(kept.sessionAttributes).toEqual(ask.sessionAttributes);
+      expect(kept.response.reprompt?.outputSpeech.text).toMatch(/^¿Qué capítulo de Ezequiel\?/);
+      const none = await handle(intent(name), base);
+      expect(none.sessionAttributes).toBeUndefined();
+    }
+    // "todo el libro" with nothing waiting asks for a book.
+    const noBook = await handle(intent("PlayBookIntent"), base);
+    expect(noBook.response.outputSpeech?.text).toBe("¿Qué libro y capítulo quieres escuchar?");
+    // Malformed session data is ignored.
+    for (const pending of [{ book: 99 }, { book: "26" }, { book: 26.5 }, "x", null]) {
+      const r = await handle(intent("PlayIntent", { chapter: "6" }, { session: { attributes: { pending } } }), base);
+      expect(r.response.outputSpeech?.text).toBe("¿Qué libro y capítulo quieres escuchar?");
+    }
   });
 
   it("re-asks when Alexa heard a number it couldn't read", async () => {

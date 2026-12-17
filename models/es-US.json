@@ -531,7 +531,20 @@
             "que pongas {book} capítulo {chapter} de {verse} a {toVerse}",
             "que pongas {book} capítulo {chapter} {verse} al {toVerse}",
             "que pongas los versículos {verse} al {toVerse} de {book} {chapter}",
-            "que pongas los versículos del {verse} al {toVerse} de {book} capítulo {chapter}"
+            "que pongas los versículos del {verse} al {toVerse} de {book} capítulo {chapter}",
+            "{chapter}",
+            "capítulo {chapter}",
+            "el capítulo {chapter}",
+            "el {chapter}",
+            "{chapter} versículo {verse}",
+            "capítulo {chapter} versículo {verse}",
+            "capítulo {chapter} {verse}",
+            "{chapter} del {verse} al {toVerse}",
+            "capítulo {chapter} del {verse} al {toVerse}",
+            "capítulo {chapter} versículos del {verse} al {toVerse}",
+            "capítulo {chapter} versículos {verse} al {toVerse}",
+            "capítulos {chapter} al {toChapter}",
+            "del capítulo {chapter} al {toChapter}"
           ]
         },
         {
@@ -612,7 +625,10 @@
             "que pongas todo el libro de {book}",
             "que pongas el libro completo de {book}",
             "que pongas {book} completo",
-            "que pongas todo {book}"
+            "que pongas todo {book}",
+            "todo el libro",
+            "el libro completo",
+            "el libro entero"
           ]
         },
         {
@@ -715,7 +731,10 @@
             "que pongas {book} {chapter} a partir del versículo {verse}",
             "que pongas {book} capítulo {chapter} a partir del versículo {verse}",
             "que pongas desde el versículo {verse} de {book} {chapter}",
-            "que pongas {book} desde el versículo {verse}"
+            "que pongas {book} desde el versículo {verse}",
+            "capítulo {chapter} desde el versículo {verse}",
+            "{chapter} desde el versículo {verse}",
+            "capítulo {chapter} a partir del versículo {verse}"
           ]
         },
         {

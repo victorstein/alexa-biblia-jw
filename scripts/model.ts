@@ -52,6 +52,31 @@ const PLAY_PATTERNS = [
   "los versículos del {verse} al {toVerse} de {book} capítulo {chapter}",
 ];
 
+// Answers to "¿Qué capítulo de …?": the book waits in the session.
+const FOLLOW_UP_PATTERNS = [
+  "{chapter}",
+  "capítulo {chapter}",
+  "el capítulo {chapter}",
+  "el {chapter}",
+  "{chapter} versículo {verse}",
+  "capítulo {chapter} versículo {verse}",
+  "capítulo {chapter} {verse}",
+  "{chapter} del {verse} al {toVerse}",
+  "capítulo {chapter} del {verse} al {toVerse}",
+  "capítulo {chapter} versículos del {verse} al {toVerse}",
+  "capítulo {chapter} versículos {verse} al {toVerse}",
+  "capítulos {chapter} al {toChapter}",
+  "del capítulo {chapter} al {toChapter}",
+];
+
+const FROM_VERSE_FOLLOW_UP_PATTERNS = [
+  "capítulo {chapter} desde el versículo {verse}",
+  "{chapter} desde el versículo {verse}",
+  "capítulo {chapter} a partir del versículo {verse}",
+];
+
+const BOOK_FOLLOW_UP_PATTERNS = ["todo el libro", "el libro completo", "el libro entero"];
+
 // The whole book, only when asked for as a book.
 const BOOK_PATTERNS = [
   "el libro de {book}",
@@ -96,12 +121,12 @@ export function model() {
               { name: "toChapter", type: "AMAZON.NUMBER" },
               { name: "toVerse", type: "AMAZON.NUMBER" },
             ],
-            samples: samples(PLAY_PATTERNS),
+            samples: [...samples(PLAY_PATTERNS), ...FOLLOW_UP_PATTERNS],
           },
           {
             name: "PlayBookIntent",
             slots: [{ name: "book", type: "BIBLE_BOOK" }],
-            samples: samples(BOOK_PATTERNS),
+            samples: [...samples(BOOK_PATTERNS), ...BOOK_FOLLOW_UP_PATTERNS],
           },
           {
             name: "PlayFromVerseIntent",
@@ -110,7 +135,7 @@ export function model() {
               { name: "chapter", type: "AMAZON.NUMBER" },
               { name: "verse", type: "AMAZON.NUMBER" },
             ],
-            samples: samples(FROM_VERSE_PATTERNS),
+            samples: [...samples(FROM_VERSE_PATTERNS), ...FROM_VERSE_FOLLOW_UP_PATTERNS],
           },
           ...[
             "AMAZON.CancelIntent",
