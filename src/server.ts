@@ -54,6 +54,14 @@ export function makeServer(env: Env) {
         res.end("Payload too large\n");
         return;
       }
+      if (res.headersSent) {
+        // The audio had started: a listener who stops or skips closes the socket, which is normal.
+        if ((err as NodeJS.ErrnoException).code !== "ERR_STREAM_PREMATURE_CLOSE") {
+          console.error(`stream: ${(err as Error).message}`);
+        }
+        res.destroy();
+        return;
+      }
       console.error(`unhandled: ${(err as Error).message}`);
       res.statusCode = 500;
       res.end("Internal error\n");

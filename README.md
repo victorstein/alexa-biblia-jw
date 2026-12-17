@@ -2,11 +2,14 @@
 
 A private (development-mode) Alexa skill, **Lector bíblico**, that plays the
 Spanish *Traducción del Nuevo Mundo* chapter audio straight from jw.org on an
-Echo: a whole book, a chapter, a range of chapters, or a chapter from a verse.
+Echo: a whole book, a chapter, a range of chapters, one verse, a range of verses,
+or a chapter from a verse.
 
 - Audio and verse offsets come from jw.org's public pub-media API
   (`b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS`, `pub=nwt`, `langwritten=S`);
-  the Echo streams the MP3 from `cfp2.jw-cdn.org`. Nothing is re-hosted.
+  the Echo streams the MP3 from `cfp2.jw-cdn.org`. For one verse or a verse range
+  the server relays just those bytes of jw.org's file (`/clip/<book>/<chapter>/<from>-<to>.mp3`,
+  cut on MP3 frame boundaries), because Alexa's player can't stop at an offset. Nothing is stored.
 - The backend is a small Node server (`src/server.ts`) run by Dokploy on
   stein-cloud from this repo's `Dockerfile`, reached at
   `https://alexa-biblia.victor-stein.dev` through the home cluster's Cloudflare
@@ -17,7 +20,9 @@ Echo: a whole book, a chapter, a range of chapters, or a chapter from a verse.
 "Alexa, pídele a lector bíblico …"
 
 - "… Ezequiel capítulo seis"
-- "… Ezequiel seis versículo tres" (starts at that verse)
+- "… Ezequiel seis versículo tres" (only that verse)
+- "… Ezequiel seis versículos del tres al seis" (stops after verse six)
+- "… Ezequiel seis desde el versículo tres" (to the end of the chapter)
 - "… Génesis del capítulo uno al tres"
 - "… el libro de Rut"
 
@@ -38,6 +43,7 @@ timestamp must be within 150 seconds. Only skill IDs listed in
 | Variable | Value |
 | --- | --- |
 | `ALEXA_SKILL_IDS` | The skill's ID from the Alexa developer console (`amzn1.ask.skill.…`), comma-separated if more than one. |
+| `PUBLIC_BASE_URL` | `https://alexa-biblia.victor-stein.dev`, the origin of the clip links handed to Alexa. Defaults to `https://` + the request's Host. |
 | `PORT` | `8080` (default). |
 
 ## Interaction model

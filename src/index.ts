@@ -37,7 +37,8 @@ export async function handleFetch(request: Request, env: Env, hooks: Hooks = {})
   const url = new URL(request.url);
   if (url.pathname === "/health" && request.method === "GET") return new Response("ok\n");
   if (url.pathname.startsWith("/clip/") && (request.method === "GET" || request.method === "HEAD")) {
-    const clip = parseClipPath(url.pathname);
+    // No query strings: they would only let a caller bypass the edge cache.
+    const clip = url.search ? undefined : parseClipPath(url.pathname);
     if (!clip) return new Response("Not found\n", { status: 404 });
     try {
       return await serveClip(request, clip, hooks.deps?.fetcher);

@@ -98,17 +98,66 @@ interface Layout {
   first: FrameHeader;
 }
 
-async function fetchRange(fetcher: Fetcher, url: string, from: number, to: number, timeoutMs = 6000): Promise<Response> {
-  const res = await fetcher(url, { headers: { Range: `bytes=${from}-${to}` }, signal: AbortSignal.timeout(timeoutMs) });
+async function fetchRange(fetcher: Fetcher, url: string, from: number, to: number, idleMs?: number): Promise<Response> {
+  // The timeout covers the wait for jw.org's headers. A streamed clip then gets an idle
+  // timeout per chunk instead, so a slow listener (an Echo reads at playback speed) never
+  // has a long clip cut short.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error("jw.org did not answer in time")), 6000);
+  let res: Response;
+  try {
+    res = await fetcher(url, { headers: { Range: `bytes=${from}-${to}` }, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
   if (res.status !== 206) {
     await res.body?.cancel();
     throw new Error(`jw.org answered HTTP ${res.status} to a range request`);
   }
-  return res;
+  if (idleMs === undefined || !res.body) return res;
+  return new Response(idleBody(res.body, idleMs, () => ctrl.abort(new Error("jw.org stalled"))), {
+    status: res.status,
+    headers: res.headers,
+  });
+}
+
+/** Passes a body through, aborting the upstream if a read waits longer than idleMs. */
+export function idleBody(body: ReadableStream<Uint8Array>, idleMs: number, abort: () => void, onEnd?: () => void): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let ended = false;
+  const end = () => {
+    clearTimeout(timer);
+    if (!ended) {
+      ended = true;
+      onEnd?.();
+    }
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(c) {
+      timer = setTimeout(abort, idleMs);
+      try {
+        const { done, value } = await reader.read();
+        clearTimeout(timer);
+        if (done) {
+          end();
+          c.close();
+        } else c.enqueue(value);
+      } catch (err) {
+        end();
+        c.error(err);
+      }
+    },
+    cancel(reason) {
+      end();
+      abort();
+      return reader.cancel(reason).catch(() => {});
+    },
+  });
 }
 
 async function rangeBytes(fetcher: Fetcher, url: string, from: number, to: number): Promise<{ bytes: Uint8Array; total: number }> {
-  const res = await fetchRange(fetcher, url, from, to);
+  const res = await fetchRange(fetcher, url, from, to, 6000);
   const total = Number(res.headers.get("content-range")?.match(/\/(\d+)$/)?.[1]);
   const bytes = new Uint8Array(await res.arrayBuffer());
   return { bytes, total };
@@ -195,6 +244,14 @@ export function parseRange(header: string | null, size: number): { a: number; b:
   return { a, b };
 }
 
+const MAX_STREAMS = 12;
+let streaming = 0;
+
+/** Clips being relayed right now (for tests). */
+export function activeClipStreams(): number {
+  return streaming;
+}
+
 export async function serveClip(request: Request, clip: Clip, fetcher: Fetcher = defaultFetcher): Promise<Response> {
   const ch = await getChapter(clip.book, clip.chapter, fetcher);
   const plan = await clipBytes(ch, clip, fetcher);
@@ -212,6 +269,26 @@ export async function serveClip(request: Request, clip: Clip, fetcher: Fetcher =
   if (range) headers["content-range"] = `bytes ${a}-${b}/${size}`;
   const status = range ? 206 : 200;
   if (request.method === "HEAD") return new Response(null, { status, headers });
-  const upstream = await fetchRange(fetcher, plan.url, plan.start + a, plan.start + b, 120_000);
-  return new Response(upstream.body, { status, headers });
+  // The route is public, so cap how many clips this server relays at once.
+  if (streaming >= MAX_STREAMS) return text("Busy\n", 503, { "retry-after": "5" });
+  streaming++;
+  let released = false;
+  const release = () => {
+    if (!released) {
+      released = true;
+      streaming--;
+    }
+  };
+  try {
+    const upstream = await fetchRange(fetcher, plan.url, plan.start + a, plan.start + b, 30_000);
+    if (!upstream.body) {
+      release();
+      return new Response(null, { status, headers });
+    }
+    const body = idleBody(upstream.body, 30_000, () => {}, release);
+    return new Response(body, { status, headers });
+  } catch (err) {
+    release();
+    throw err;
+  }
 }

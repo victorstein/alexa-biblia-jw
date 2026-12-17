@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearClipCache, clipTimes, findFrame, frameHeader, parseClipPath, parseRange } from "../src/clip.ts";
+import { activeClipStreams, clearClipCache, clipTimes, idleBody, findFrame, frameHeader, parseClipPath, parseRange } from "../src/clip.ts";
 import { handleFetch } from "../src/index.ts";
 import { clearChapterCache, parseChapter } from "../src/jw.ts";
 
@@ -134,6 +134,30 @@ describe("GET /clip", () => {
     expect((await get("/clip/26/6/abc.mp3")).status).toBe(404);
   });
 
+  it("404s a clip path with a query string", async () => {
+    expect((await get("/clip/26/6/3-6.mp3?n=1")).status).toBe(404);
+    expect(requests).toEqual([]);
+  });
+
+  it("releases a stream slot when the body ends or the listener cancels", async () => {
+    const done = await get("/clip/26/6/3-6.mp3");
+    expect(activeClipStreams()).toBe(1);
+    await done.arrayBuffer();
+    expect(activeClipStreams()).toBe(0);
+    const cancelled = await get("/clip/26/6/3-6.mp3");
+    expect(activeClipStreams()).toBe(1);
+    await cancelled.body?.cancel();
+    expect(activeClipStreams()).toBe(0);
+  });
+
+  it("answers 503 once 12 clips are streaming", async () => {
+    const open = await Promise.all(Array.from({ length: 12 }, () => get("/clip/26/6/3-6.mp3")));
+    expect((await get("/clip/26/6/3-6.mp3")).status).toBe(503);
+    await Promise.all(open.map((r) => r.body?.cancel()));
+    expect(activeClipStreams()).toBe(0);
+    expect((await get("/clip/26/6/3-6.mp3")).status).toBe(200);
+  });
+
   it("502s when jw.org won't serve a byte range", async () => {
     const res = await handleFetch(new Request("https://x/clip/26/6/3-6.mp3"), {}, {
       deps: { fetcher: async (url: string, init?: RequestInit) => (url === MP3_URL ? new Response(MP3) : fetcher(url, init)) },
@@ -154,4 +178,38 @@ describe("parseRange", () => {
     ["bytes=0-1,5-6", null],
     ["items=0-1", null],
   ])("%s", (header, expected) => expect(parseRange(header, 100)).toEqual(expected));
+});
+
+describe("idleBody", () => {
+  const source = (chunks: number, gapMs: number) =>
+    new ReadableStream<Uint8Array>({
+      async pull(c) {
+        if (chunks-- === 0) return c.close();
+        await new Promise((r) => setTimeout(r, gapMs));
+        c.enqueue(new Uint8Array([1]));
+      },
+    });
+
+  it("never times out a slow reader, however long the stream takes", async () => {
+    let aborted = false;
+    const reader = idleBody(source(3, 1), 50, () => (aborted = true)).getReader();
+    let n = 0;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 120)); // the listener reads slower than the idle limit
+      const { done } = await reader.read();
+      if (done) break;
+      n++;
+    }
+    expect(n).toBe(3);
+    expect(aborted).toBe(false);
+  });
+
+  it("aborts the upstream when a read stalls past the limit", async () => {
+    let aborted = false;
+    const stalled = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) });
+    const reader = idleBody(stalled, 20, () => (aborted = true)).getReader();
+    void reader.read();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(aborted).toBe(true);
+  });
 });

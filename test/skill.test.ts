@@ -171,16 +171,19 @@ describe("handle", () => {
     const res = await handle(intent("PlayIntent", { book: "Judas", verse: "3", toVerse: "4" }), base);
     expect(play(res).audioItem.stream.token).toBe("nwt:65:1:65:1:v3-4");
     const ask = await handle(intent("PlayIntent", { book: "Ezequiel", verse: "3" }), base);
-    expect(ask.response.outputSpeech?.text).toBe("¿De qué capítulo de Ezequiel?");
+    expect(ask.response.outputSpeech?.text).toBe("Dime también el capítulo, por ejemplo: Ezequiel capítulo 1 versículo 3.");
     expect(ask.response.shouldEndSession).toBe(false);
   });
 
-  it("refuses a backwards or missing verse range", async () => {
+  it("refuses a backwards range or a missing first verse, and stops a long range at the last verse", async () => {
     const back = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "6", toVerse: "3" }), base);
     expect(back.response.outputSpeech?.text).toMatch(/^No puedo ir del versículo 6 al 3/);
-    const missing = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3", toVerse: "40" }), base);
+    const missing = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "40" }), base);
     expect(missing.response.outputSpeech?.text).toMatch(/^No encontré el versículo 40 en Ezequiel 6/);
     expect(missing.response.directives).toBeUndefined();
+    const long = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3", toVerse: "40" }), base);
+    expect(play(long).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-14.mp3");
+    expect(long.response.outputSpeech?.text).toBe("Ezequiel 6, versículos 3 al 14.");
   });
 
   it("resumes a verse range on its clip, and doesn't enqueue after it", async () => {

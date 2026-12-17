@@ -287,7 +287,8 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       const chapter = slotNumber(slots.chapter) ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
 
       if (chapter === undefined && verse !== undefined) {
-        const ask = `¿De qué capítulo de ${name}?`;
+        // Alexa keeps no memory of the book and verse between turns, so ask for the whole reference.
+        const ask = `Dime también el capítulo, por ejemplo: ${name} capítulo 1 versículo ${verse}.`;
         return speak(ask, { reprompt: ask });
       }
       if (chapter === undefined) {
@@ -298,15 +299,18 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       }
       if (verse !== undefined && intent.name === "PlayIntent") {
         // One verse, or a verse range: a clip that stops at the end of the last verse.
-        const to = toVerse ?? verse;
-        if (to < verse) {
-          return speak(`No puedo ir del versículo ${verse} al ${to}. ${ASK}`, { reprompt: ASK });
+        const asked = toVerse ?? verse;
+        if (asked < verse) {
+          return speak(`No puedo ir del versículo ${verse} al ${asked}. ${ASK}`, { reprompt: ASK });
         }
         const data = await load(book.num, chapter);
-        const missing = [verse, to].find((v) => data.verses[v] === undefined);
-        if (missing !== undefined) {
-          return speak(`No encontré el versículo ${missing} en ${name} ${chapter}. ${ASK}`, { reprompt: ASK });
+        if (data.verses[verse] === undefined) {
+          return speak(`No encontré el versículo ${verse} en ${name} ${chapter}. ${ASK}`, { reprompt: ASK });
         }
+        // A range past the chapter's last verse stops at that last verse.
+        const lastVerse = Math.max(...Object.keys(data.verses).map(Number));
+        let to = Math.min(asked, lastVerse);
+        while (data.verses[to] === undefined) to--;
         const pos = { book: book.num, chapter, endBook: book.num, endChapter: chapter, verses: { from: verse, to } };
         const intro = to === verse ? `${name} ${chapter}, versículo ${verse}.` : `${name} ${chapter}, versículos ${verse} al ${to}.`;
         return playFrom(pos, 0, intro);
