@@ -195,6 +195,12 @@ const ASK = "¿Qué libro y capítulo quieres escuchar?";
 // ---- Slots ----------------------------------------------------------------
 
 function slotNumber(slot: Slot | undefined): number | undefined {
+  // A custom number type (VERSE_NUMBER) resolves the spoken words to the number's id.
+  for (const auth of slot?.resolutions?.resolutionsPerAuthority ?? []) {
+    if (auth.status?.code !== "ER_SUCCESS_MATCH") continue;
+    const id = Number(auth.values?.[0]?.value.id);
+    if (Number.isInteger(id)) return id;
+  }
   const n = Number(slot?.value);
   return slot?.value && Number.isInteger(n) ? n : undefined;
 }
@@ -353,6 +359,7 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     }
 
     case "PlayIntent":
+    case "PlayVerseIntent":
     case "PlayFromVerseIntent": {
       const slots = intent.slots ?? {};
       // An answer to "¿Qué capítulo de …?" ("capítulo veintiuno") comes without a book:
@@ -374,7 +381,10 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       let verse = ownVerse ?? pending?.verse;
       const toVerse = slotNumber(slots.toVerse) ?? (fromPending ? pending!.toVerse : undefined);
       const toChapter = slotNumber(slots.toChapter);
-      const playIntent = fromPending ? (pending!.from ? "PlayFromVerseIntent" : "PlayIntent") : intent.name;
+      // PlayVerseIntent is PlayIntent with the verse in its own slot type (see scripts/model.ts).
+      const playIntent = fromPending
+        ? (pending!.from ? "PlayFromVerseIntent" : "PlayIntent")
+        : intent.name === "PlayVerseIntent" ? "PlayIntent" : intent.name;
       // A one-chapter book (Abdías, Judas…) can be asked for by verse alone.
       let chapter = slotNumber(slots.chapter) ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
 

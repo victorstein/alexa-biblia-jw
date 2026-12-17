@@ -19,7 +19,7 @@ describe("interaction model", () => {
     }
     // Unique across every intent, not just within one.
     expect(new Set(samples).size).toBe(samples.length);
-    const values = lm.types[0]!.values;
+    const values = lm.types.find((t) => t.name === "BIBLE_BOOK")!.values;
     expect(values).toHaveLength(66);
     const all = values.flatMap((v) => [v.name.value, ...v.name.synonyms].map((n) => n.toLowerCase()));
     expect(new Set(all).size).toBe(all.length);

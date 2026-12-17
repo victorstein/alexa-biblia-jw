@@ -2,10 +2,10 @@
 // writes it to models/<locale>.json; test/model.test.ts fails if those are stale.
 import { BOOKS, synonyms } from "../src/books.ts";
 
-export const INVOCATION = "lector bíblico";
+export const INVOCATION = "la biblia";
 export const LOCALES = ["es-US", "es-MX", "es-ES"] as const;
 
-// "Alexa, pídele a lector bíblico que lea …" arrives as "que lea …".
+// "Alexa, pídele a la biblia que lea …" arrives as "que lea …".
 const PREFIXES = [
   "", "pon ", "lee ", "léeme ", "reproduce ", "quiero escuchar ", "escuchar ", "leer ",
   "que lea ", "que leas ", "que me lea ", "que me leas ", "que ponga ", "que pongas ",
@@ -22,8 +22,6 @@ const PLAY_PATTERNS = [
   "{book} del capítulo {chapter} al {toChapter}",
   "{book} capítulo {chapter} al {toChapter}",
   "{book} {chapter} versículo {verse}",
-  "{book} {chapter} {verse}",
-  "{book} capítulo {chapter} {verse}",
   "{book} capítulo {chapter} versículo {verse}",
   "{book} {chapter} dos puntos {verse}",
   "{book} versículo {verse}",
@@ -60,7 +58,6 @@ const FOLLOW_UP_PATTERNS = [
   "el {chapter}",
   "{chapter} versículo {verse}",
   "capítulo {chapter} versículo {verse}",
-  "capítulo {chapter} {verse}",
   "{chapter} del {verse} al {toVerse}",
   "capítulo {chapter} del {verse} al {toVerse}",
   "capítulo {chapter} versículos del {verse} al {toVerse}",
@@ -74,6 +71,30 @@ const FROM_VERSE_FOLLOW_UP_PATTERNS = [
   "{chapter} desde el versículo {verse}",
   "capítulo {chapter} a partir del versículo {verse}",
 ];
+
+// Chapter and verse with nothing between them ("Salmo ochenta y tres dieciocho"). With two
+// AMAZON.NUMBER slots side by side Alexa keeps the chapter and drops the verse, so here the
+// verse is its own slot type of spoken numbers.
+const CHAPTER_VERSE_PATTERNS = ["{book} {chapter} {verse}", "{book} capítulo {chapter} {verse}"];
+const CHAPTER_VERSE_FOLLOW_UP_PATTERNS = ["capítulo {chapter} {verse}", "{chapter} {verse}"];
+
+const UNITS = ["", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez",
+  "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve",
+  "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro", "veinticinco", "veintiséis",
+  "veintisiete", "veintiocho", "veintinueve"];
+const TENS = ["", "", "", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa"];
+
+/** A number from 1 to 199 in Spanish words: 18 → "dieciocho", 176 → "ciento setenta y seis". */
+export function spanishNumber(n: number): string {
+  if (n === 100) return "cien";
+  if (n > 100) return `ciento ${spanishNumber(n - 100)}`;
+  if (n < 30) return UNITS[n]!;
+  const unit = n % 10;
+  return unit === 0 ? TENS[Math.floor(n / 10)]! : `${TENS[Math.floor(n / 10)]} y ${UNITS[unit]}`;
+}
+
+/** The longest chapter (Salmo 119) has 176 verses. */
+export const MAX_VERSE = 176;
 
 const BOOK_FOLLOW_UP_PATTERNS = ["todo el libro", "el libro completo", "el libro entero"];
 
@@ -124,6 +145,15 @@ export function model() {
             samples: [...samples(PLAY_PATTERNS), ...FOLLOW_UP_PATTERNS],
           },
           {
+            name: "PlayVerseIntent",
+            slots: [
+              { name: "book", type: "BIBLE_BOOK" },
+              { name: "chapter", type: "AMAZON.NUMBER" },
+              { name: "verse", type: "VERSE_NUMBER" },
+            ],
+            samples: [...samples(CHAPTER_VERSE_PATTERNS), ...CHAPTER_VERSE_FOLLOW_UP_PATTERNS],
+          },
+          {
             name: "PlayBookIntent",
             slots: [{ name: "book", type: "BIBLE_BOOK" }],
             samples: [...samples(BOOK_PATTERNS), ...BOOK_FOLLOW_UP_PATTERNS],
@@ -156,6 +186,13 @@ export function model() {
           ].map((name) => ({ name, samples: [] as string[] })),
         ],
         types: [
+          {
+            name: "VERSE_NUMBER",
+            values: Array.from({ length: MAX_VERSE }, (_, i) => i + 1).map((n) => ({
+              id: String(n),
+              name: { value: spanishNumber(n), synonyms: [String(n)] },
+            })),
+          },
           {
             name: "BIBLE_BOOK",
             values: BOOKS.map((b) => {
