@@ -9,7 +9,14 @@ or a chapter from a verse.
   (`b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS`, `pub=nwt`, `langwritten=S`);
   the Echo streams the MP3 from `cfp2.jw-cdn.org`. For one verse or a verse range
   the server relays just those bytes of jw.org's file (`/clip/<book>/<chapter>/<from>-<to>.mp3`,
-  cut on MP3 frame boundaries), because Alexa's player can't stop at an offset. Nothing is stored.
+  cut on MP3 frame boundaries), because Alexa's player can't stop at an offset.
+- Lookups are cached in memory for 60 days (`src/cache.ts`): each chapter's link and verse
+  markers, each file's layout and each verse's first byte. Keys come only from real chapters
+  and the verses jw.org marks, so the cache can't grow past the Bible's size; a link jw.org
+  stops serving is looked up again. Clips carry `cache-control: max-age=2592000` (30 days),
+  so the Cloudflare edge answers repeats, also after a restart empties the memory cache; the
+  `x-clip-cache: hit|miss` header says whether the clip's lookups (chapter, layout, verse start)
+  were already cached; the audio bytes themselves always come from jw.org.
 - The backend is a small Node server (`src/server.ts`) run by Dokploy on
   stein-cloud from this repo's `Dockerfile`, reached at
   `https://alexa-biblia.victor-stein.dev` through the home cluster's Cloudflare

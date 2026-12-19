@@ -1,5 +1,7 @@
 // Looks up a chapter's MP3 and verse markers in jw.org's public pub-media API.
 // Spanish (langwritten=S), Traducción del Nuevo Mundo (pub=nwt).
+import { bookByNumber } from "./books.ts";
+import { TtlCache } from "./cache.ts";
 
 export interface Chapter {
   book: number;
@@ -71,14 +73,27 @@ export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 export const defaultFetcher: Fetcher = (url, init) => fetch(url, { signal: AbortSignal.timeout(6000), ...init });
 
-// The audio links change rarely, so a chapter stays cached for a day. Bounded so a
-// burst of lookups can't grow the process: the oldest entry goes first.
-const CACHE_TTL_MS = 24 * 3600 * 1000;
-const CACHE_MAX = 300;
-const cache = new Map<string, { at: number; chapter: Chapter }>();
+// A chapter's link and markers don't change for months, so a chapter stays cached for
+// 60 days. Keys come only from real book and chapter numbers, so the cache holds at most
+// the Bible's 1,189 chapters, whatever anyone asks for.
+const chapters = new TtlCache<Chapter>(1200);
 
 export function clearChapterCache(): void {
-  cache.clear();
+  chapters.clear();
+}
+
+/** Forgets one chapter, e.g. when jw.org no longer serves its cached audio link. */
+export function forgetChapter(book: number, chapter: number): void {
+  chapters.delete(`${book}:${chapter}`);
+}
+
+/** How long ago a chapter was looked up, if it is cached; undefined if it isn't. */
+export function chapterAge(book: number, chapter: number, now: number = Date.now()): number | undefined {
+  return chapters.ageOf(`${book}:${chapter}`, now);
+}
+
+export function chapterCacheStats() {
+  return chapters.stats();
 }
 
 export async function getChapter(
@@ -87,14 +102,17 @@ export async function getChapter(
   fetcher: Fetcher = defaultFetcher,
   now: number = Date.now(),
 ): Promise<Chapter> {
-  const key = `${book}:${chapter}`;
-  const hit = cache.get(key);
-  if (hit && now - hit.at < CACHE_TTL_MS) return hit.chapter;
-  const res = await fetcher(apiUrl(book, chapter));
-  if (!res.ok) throw new Error(`jw.org answered HTTP ${res.status} for ${book}:${chapter}`);
-  const parsed = parseChapter(await res.json(), book, chapter);
-  cache.delete(key);
-  cache.set(key, { at: now, chapter: parsed });
-  while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
-  return parsed;
+  const b = bookByNumber(book);
+  if (!b || !Number.isInteger(chapter) || chapter < 1 || chapter > b.chapters) {
+    throw new Error(`no such chapter ${book}:${chapter}`);
+  }
+  return chapters.getOrLoad(
+    `${book}:${chapter}`,
+    async () => {
+      const res = await fetcher(apiUrl(book, chapter));
+      if (!res.ok) throw new Error(`jw.org answered HTTP ${res.status} for ${book}:${chapter}`);
+      return parseChapter(await res.json(), book, chapter);
+    },
+    now,
+  );
 }

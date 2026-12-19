@@ -1,7 +1,7 @@
 // Turns Alexa requests into speech and AudioPlayer directives.
 import { BOOKS, bookByNumber, findBook, spokenName, type Book } from "./books.ts";
-import { clipPath, validClip } from "./clip.ts";
-import { getChapter, type Fetcher } from "./jw.ts";
+import { clipPath, validClip, warmClip } from "./clip.ts";
+import { forgetChapter, getChapter, type Fetcher } from "./jw.ts";
 
 // ---- Minimal Alexa request / response types -------------------------------
 
@@ -263,6 +263,8 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     if (pos.verses) {
       if (!deps.baseUrl) throw new Error("no public base URL for verse clips");
       const { from, to } = pos.verses;
+      // The Echo asks for the clip right after this answer: have its bytes ready.
+      void warmClip({ book: pos.book, chapter: pos.chapter, from, to }, deps.fetcher);
       return {
         url: `${deps.baseUrl}${clipPath({ book: pos.book, chapter: pos.chapter, from, to })}`,
         title: `${name} ${pos.chapter}:${from === to ? from : `${from}-${to}`}`,
@@ -310,8 +312,15 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
     case "AudioPlayer.PlaybackStarted":
     case "AudioPlayer.PlaybackStopped":
     case "AudioPlayer.PlaybackFinished":
-    case "AudioPlayer.PlaybackFailed":
       return empty();
+
+    case "AudioPlayer.PlaybackFailed": {
+      // The Echo couldn't play the link: if jw.org moved the file, the next request for
+      // this chapter should ask jw.org again rather than reuse the cached link.
+      const failed = decodeToken(req.token);
+      if (failed) forgetChapter(failed.book, failed.chapter);
+      return empty();
+    }
 
     case "AudioPlayer.PlaybackNearlyFinished": {
       const pos = decodeToken(req.token);
