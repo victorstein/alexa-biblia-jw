@@ -22,10 +22,14 @@ export class TtlCache<V> {
   #hits = 0;
   #misses = 0;
 
-  constructor(
-    readonly max: number,
-    readonly ttlMs: number = CACHE_TTL_MS,
-  ) {}
+  readonly max: number;
+  readonly ttlMs: number;
+
+  // No parameter properties: Node runs this file with type stripping, which can't erase them.
+  constructor(max: number, ttlMs: number = CACHE_TTL_MS) {
+    this.max = max;
+    this.ttlMs = ttlMs;
+  }
 
   /** The value if it is still fresh; marks it recently used. */
   get(key: string, now: number = Date.now()): V | undefined {

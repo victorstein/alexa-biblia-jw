@@ -101,11 +101,12 @@ interface Layout {
 
 /** jw.org answered a range request with something other than 206. */
 export class UpstreamStatusError extends Error {
-  constructor(
-    readonly status: number,
-    readonly url: string,
-  ) {
+  readonly status: number;
+  readonly url: string;
+  constructor(status: number, url: string) {
     super(`jw.org answered HTTP ${status} to a range request`);
+    this.status = status;
+    this.url = url;
   }
 }
 
@@ -263,7 +264,13 @@ export function warmClip(clip: Clip, fetcher: Fetcher = defaultFetcher): Promise
     .then((ch) => clipBytes(ch, clip, fetcher))
     .then(
       () => {},
-      (err: unknown) => console.warn(`warming clip ${clipPath(clip)} failed: ${(err as Error | undefined)?.message ?? String(err)}`),
+      (err: unknown) => {
+        let why = "unknown error";
+        try {
+          why = (err as Error | undefined)?.message ?? String(err);
+        } catch {}
+        console.warn(`warming clip ${clipPath(clip)} failed: ${why}`);
+      },
     );
 }
 

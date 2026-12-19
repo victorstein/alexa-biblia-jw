@@ -15,7 +15,8 @@ or a chapter from a verse.
   and the verses jw.org marks, so the cache can't grow past the Bible's size; a link jw.org
   stops serving is looked up again. Clips carry `cache-control: max-age=2592000` (30 days),
   so the Cloudflare edge answers repeats, also after a restart empties the memory cache; the
-  `x-clip-cache: hit|miss` header says whether this server needed jw.org for the clip.
+  `x-clip-cache: hit|miss` header says whether the clip's lookups (chapter, layout, verse start)
+  were already cached; the audio bytes themselves always come from jw.org.
 - The backend is a small Node server (`src/server.ts`) run by Dokploy on
   stein-cloud from this repo's `Dockerfile`, reached at
   `https://alexa-biblia.victor-stein.dev` through the home cluster's Cloudflare
