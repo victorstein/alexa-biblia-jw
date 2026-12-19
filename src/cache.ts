@@ -47,8 +47,17 @@ export class TtlCache<V> {
     return value;
   }
 
+  /** Drops an entry, and any load for it still running so its result isn't kept. */
   delete(key: string): void {
     this.#entries.delete(key);
+    this.#inflight.delete(key);
+  }
+
+  /** How long ago a fresh entry was stored, or undefined if there is none. Doesn't touch recency. */
+  ageOf(key: string, now: number = Date.now()): number | undefined {
+    const e = this.#entries.get(key);
+    if (!e || now - e.at >= this.ttlMs || now < e.at) return undefined;
+    return now - e.at;
   }
 
   /** Drops every entry whose key passes the test. */

@@ -59,6 +59,24 @@ describe("TtlCache", () => {
     expect(c.get("url#1", 1)).toBeUndefined();
   });
 
+  it("doesn't keep a load that finishes after delete()", async () => {
+    const c = new TtlCache<number>(10, 1000);
+    let release!: (v: number) => void;
+    const p = c.getOrLoad("k", () => new Promise<number>((r) => (release = r)), 0);
+    c.delete("k");
+    release(5);
+    expect(await p).toBe(5);
+    expect(c.get("k", 1)).toBeUndefined();
+    expect(c.ageOf("k", 1)).toBeUndefined();
+  });
+
+  it("reports an entry's age without changing it", () => {
+    const c = new TtlCache<number>(10, 1000);
+    c.set("a", 1, 100);
+    expect(c.ageOf("a", 350)).toBe(250);
+    expect(c.ageOf("a", 1100)).toBeUndefined();
+  });
+
   it("treats an entry from the future as stale", () => {
     const c = new TtlCache<number>(10, 1000);
     c.set("a", 1, 500);

@@ -4,7 +4,7 @@
 // jw.org's NWT files are constant-bitrate MP3, so a time maps to a byte position.
 import { bookByNumber } from "./books.ts";
 import { TtlCache } from "./cache.ts";
-import { cachedChapter, defaultFetcher, forgetChapter, getChapter, type Chapter, type Fetcher } from "./jw.ts";
+import { chapterAge, defaultFetcher, forgetChapter, getChapter, type Chapter, type Fetcher } from "./jw.ts";
 
 export interface Clip {
   book: number;
@@ -101,7 +101,10 @@ interface Layout {
 
 /** jw.org answered a range request with something other than 206. */
 export class UpstreamStatusError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly url: string,
+  ) {
     super(`jw.org answered HTTP ${status} to a range request`);
   }
 }
@@ -120,7 +123,7 @@ async function fetchRange(fetcher: Fetcher, url: string, from: number, to: numbe
   }
   if (res.status !== 206) {
     await res.body?.cancel();
-    throw new UpstreamStatusError(res.status);
+    throw new UpstreamStatusError(res.status, url);
   }
   if (idleMs === undefined || !res.body) return res;
   return new Response(idleBody(res.body, idleMs, () => ctrl.abort(new Error("jw.org stalled"))), {
@@ -196,8 +199,8 @@ export interface ClipBytes {
 
 // Both caches are keyed by jw.org's audio link, which comes only from jw.org's own
 // answer for a real chapter, never from the request. A layout is one entry per chapter
-// file; a verse start is one entry per verse that jw.org marks (about 31,000 in the whole
-// Bible), so neither can be filled with made-up keys. The ceilings are a backstop.
+// file; a verse start is one entry per verse marker jw.org gives (about 31,000 in the
+// whole Bible), so neither can be filled with made-up keys. The ceilings are a backstop.
 const layouts = new TtlCache<Layout>(1200);
 const verseStarts = new TtlCache<number>(32_000);
 
@@ -216,9 +219,17 @@ export function clipCacheStats() {
   return { layouts: layouts.stats(), verseStarts: verseStarts.stats() };
 }
 
+/**
+ * Keyed by the verse's marker time, not its number: if jw.org corrects a marker while the
+ * link stays the same, the corrected time gets its own probe.
+ */
+function startKey(url: string, startMs: number): string {
+  return `${url}#${startMs}`;
+}
+
 /** The byte where the first MP3 frame at or after a verse's start begins. */
-async function verseStart(ch: Chapter, verse: number, startMs: number, layout: Layout, fetcher: Fetcher): Promise<number> {
-  return verseStarts.getOrLoad(`${ch.url}#${verse}`, async () => {
+async function verseStart(ch: Chapter, startMs: number, layout: Layout, fetcher: Fetcher): Promise<number> {
+  return verseStarts.getOrLoad(startKey(ch.url, startMs), async () => {
     const bytesPerMs = (layout.first.kbps * 1000) / 8 / 1000;
     const last = layout.total - 1;
     const guess = Math.min(layout.audioStart + Math.floor(startMs * bytesPerMs), last);
@@ -236,7 +247,7 @@ export async function clipBytes(ch: Chapter, clip: Clip, fetcher: Fetcher = defa
   const layout = await layouts.getOrLoad(ch.url, () => readLayout(fetcher, ch.url));
   const bytesPerMs = (layout.first.kbps * 1000) / 8 / 1000;
   const last = layout.total - 1;
-  const start = await verseStart(ch, clip.from, times.startMs, layout, fetcher);
+  const start = await verseStart(ch, times.startMs, layout, fetcher);
   const end = times.endMs === undefined ? last : Math.min(layout.audioStart + Math.ceil(times.endMs * bytesPerMs) - 1, last);
   if (end < start) return undefined;
   return { url: ch.url, start, end };
@@ -252,7 +263,7 @@ export function warmClip(clip: Clip, fetcher: Fetcher = defaultFetcher): Promise
     .then((ch) => clipBytes(ch, clip, fetcher))
     .then(
       () => {},
-      (err: unknown) => console.warn(`warming clip ${clipPath(clip)} failed: ${(err as Error).message}`),
+      (err: unknown) => console.warn(`warming clip ${clipPath(clip)} failed: ${(err as Error | undefined)?.message ?? String(err)}`),
     );
 }
 
@@ -290,37 +301,43 @@ export function activeClipStreams(): number {
 // may keep it for 30 days and answer repeats without reaching this server.
 const CLIP_MAX_AGE_S = 30 * 24 * 3600;
 
+// jw.org's answers that mean the cached link no longer points at the file.
+const GONE = new Set([403, 404, 410, 416]);
+// A chapter looked up this recently is not looked up again on a refusal: its link is
+// already jw.org's newest, and refreshing on every request would only add traffic.
+const REFRESH_AFTER_MS = 10 * 60 * 1000;
+
 export async function serveClip(request: Request, clip: Clip, fetcher: Fetcher = defaultFetcher): Promise<Response> {
+  const age = chapterAge(clip.book, clip.chapter);
   try {
     return await serveClipOnce(request, clip, fetcher);
   } catch (err) {
-    // jw.org refused a file this server had cached: the link or the file changed. Forget
-    // the chapter and that file, and try once more from fresh answers.
-    if (!(err instanceof UpstreamStatusError) || err.status < 400 || err.status >= 500) throw err;
-    const ch = cachedChapter(clip.book, clip.chapter);
+    // jw.org refused a file whose link was cached a while ago: the link or the file
+    // changed. Forget the chapter and that file, and try once more from fresh answers.
+    if (!(err instanceof UpstreamStatusError) || !GONE.has(err.status)) throw err;
+    if (age === undefined || age < REFRESH_AFTER_MS) throw err;
     forgetChapter(clip.book, clip.chapter);
-    if (ch) forgetFile(ch.url);
+    forgetFile(err.url);
     console.warn(`clip ${clipPath(clip)}: jw.org answered HTTP ${err.status}, refreshing its link`);
     return serveClipOnce(request, clip, fetcher);
   }
 }
 
 async function serveClipOnce(request: Request, clip: Clip, fetcher: Fetcher): Promise<Response> {
-  // Counts jw.org lookups for this request, so the answer can say whether it came from cache.
-  let lookups = 0;
-  const counted: Fetcher = (url, init) => {
-    lookups++;
-    return fetcher(url, init);
-  };
-  const ch = await getChapter(clip.book, clip.chapter, counted);
-  const plan = await clipBytes(ch, clip, counted);
+  // Whether every lookup this clip needs was already cached, for the x-clip-cache header.
+  // Checked before the lookups, so a request that waits on one already running is a miss.
+  let hit = chapterAge(clip.book, clip.chapter) !== undefined;
+  const ch = await getChapter(clip.book, clip.chapter, fetcher);
+  const times = clipTimes(ch, clip.from, clip.to);
+  hit &&= layouts.ageOf(ch.url) !== undefined && times !== undefined && verseStarts.ageOf(startKey(ch.url, times.startMs)) !== undefined;
+  const plan = await clipBytes(ch, clip, fetcher);
   if (!plan) return text("Not found\n", 404);
   const size = plan.end - plan.start + 1;
   const base = {
     "content-type": "audio/mpeg",
     "accept-ranges": "bytes",
     "cache-control": `public, max-age=${CLIP_MAX_AGE_S}, immutable`,
-    "x-clip-cache": lookups === 0 ? "hit" : "miss",
+    "x-clip-cache": hit ? "hit" : "miss",
   };
   const range = parseRange(request.headers.get("range"), size);
   if (range === null) return text("Range not satisfiable\n", 416, { "content-range": `bytes */${size}` });

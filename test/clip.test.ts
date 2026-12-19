@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
-import { activeClipStreams, clearClipCache, clipTimes, idleBody, findFrame, frameHeader, parseClipPath, parseRange, warmClip } from "../src/clip.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { activeClipStreams, clearClipCache, clipBytes, clipTimes, idleBody, findFrame, frameHeader, parseClipPath, parseRange, warmClip } from "../src/clip.ts";
 import { handleFetch } from "../src/index.ts";
 import { clearChapterCache, parseChapter } from "../src/jw.ts";
 
@@ -146,37 +146,75 @@ describe("GET /clip", () => {
     expect(requests).toHaveLength(1); // only the audio itself
   });
 
-  it("refreshes a cached link that jw.org no longer serves, once", async () => {
-    await get("/clip/26/6/3-6.mp3", {}, "HEAD");
-    // jw.org moves the file: the old link 404s and the API names a new one.
+  describe("when jw.org refuses a cached file", () => {
     const MOVED = "https://cfp2.jw-cdn.org/a/y/2/o/nwt_26_Eze_S_06.mp3";
     let apiCalls = 0;
-    const moved = async (url: string, init?: RequestInit) => {
+    let mp3Calls = 0;
+    // jw.org moves the file: the old link answers `status` and the API names a new one.
+    const moved = (status: number) => async (url: string, init?: RequestInit) => {
       if (url.startsWith("https://b.jw-cdn.org/")) {
         apiCalls++;
         const copy = structuredClone(EZE6);
         copy.files.S.MP3[0].file.url = MOVED;
         return new Response(JSON.stringify(copy));
       }
+      mp3Calls++;
       if (url === MOVED) return fetcher(MP3_URL, init);
-      return new Response("gone", { status: 404 });
+      return new Response("no", { status });
     };
-    const res = await handleFetch(new Request("https://alexa-biblia.example/clip/26/6/3-6.mp3"), {}, { deps: { fetcher: moved } });
-    expect(res.status).toBe(200);
-    expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(0);
-    expect(apiCalls).toBe(1);
+    const getWith = (f: typeof fetcher, path = "/clip/26/6/3-6.mp3") =>
+      handleFetch(new Request(`https://alexa-biblia.example${path}`), {}, { deps: { fetcher: f } });
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(1_000_000_000);
+      apiCalls = 0;
+      mp3Calls = 0;
+      await get("/clip/26/6/3-6.mp3", {}, "HEAD"); // caches the old link
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("looks the link up again, once, when it was cached a while ago", async () => {
+      vi.setSystemTime(1_000_000_000 + 11 * 60_000);
+      const res = await getWith(moved(404));
+      expect(res.status).toBe(200);
+      expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(0);
+      expect(apiCalls).toBe(1);
+    });
+
+    it("doesn't look it up again when it was just looked up", async () => {
+      const res = await getWith(moved(404));
+      expect(res.status).toBe(502);
+      expect(apiCalls).toBe(0);
+    });
+
+    it("doesn't treat throttling as a moved file", async () => {
+      vi.setSystemTime(1_000_000_000 + 11 * 60_000);
+      for (let i = 0; i < 5; i++) expect((await getWith(moved(429))).status).toBe(502);
+      expect(apiCalls).toBe(0);
+      expect(mp3Calls).toBe(5);
+    });
+
+    it("refreshes at most once per chapter while jw.org keeps refusing", async () => {
+      vi.setSystemTime(1_000_000_000 + 11 * 60_000);
+      const refusing = async (url: string, init?: RequestInit) => {
+        if (url.startsWith("https://b.jw-cdn.org/")) apiCalls++;
+        else mp3Calls++;
+        return url.startsWith("https://b.jw-cdn.org/") ? fetcher(url, init) : new Response("gone", { status: 404 });
+      };
+      for (let i = 0; i < 10; i++) expect((await getWith(refusing)).status).toBe(502);
+      expect(apiCalls).toBe(1);
+    });
   });
 
-  it("doesn't retry forever when jw.org keeps refusing the file", async () => {
-    let calls = 0;
-    const refusing = async (url: string, init?: RequestInit) => {
-      calls++;
-      if (url.startsWith("https://b.jw-cdn.org/")) return fetcher(url, init);
-      return new Response("gone", { status: 404 });
-    };
-    const res = await handleFetch(new Request("https://alexa-biblia.example/clip/26/6/3-6.mp3"), {}, { deps: { fetcher: refusing } });
-    expect(res.status).toBe(502);
-    expect(calls).toBeLessThanOrEqual(4);
+  it("probes a verse again when jw.org moves its marker under the same link", async () => {
+    const ch = parseChapter(EZE6, 26, 6);
+    ch.url = MP3_URL;
+    const before = await clipBytes(ch, { book: 26, chapter: 6, from: 3, to: 6 }, fetcher);
+    const later = structuredClone(ch);
+    later.verses[3] = ch.verses[3]! + 5000;
+    const after = await clipBytes(later, { book: 26, chapter: 6, from: 3, to: 6 }, fetcher);
+    expect(after!.start).toBeGreaterThan(before!.start + 5000 * 8 - FRAME);
   });
 
   it("warms a clip so the Echo's request finds it cached", async () => {

@@ -87,9 +87,9 @@ export function forgetChapter(book: number, chapter: number): void {
   chapters.delete(`${book}:${chapter}`);
 }
 
-/** The chapter if it is cached and fresh, without asking jw.org. */
-export function cachedChapter(book: number, chapter: number): Chapter | undefined {
-  return chapters.get(`${book}:${chapter}`);
+/** How long ago a chapter was looked up, if it is cached; undefined if it isn't. */
+export function chapterAge(book: number, chapter: number, now: number = Date.now()): number | undefined {
+  return chapters.ageOf(`${book}:${chapter}`, now);
 }
 
 export function chapterCacheStats() {
