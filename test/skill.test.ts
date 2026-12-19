@@ -527,8 +527,10 @@ describe("handleFetch", () => {
   });
 });
 
+const DAY = 24 * 3600_000;
+
 describe("chapter cache", () => {
-  it("asks jw.org once per chapter within a day, and again after", async () => {
+  it("asks jw.org once per chapter within 60 days, and again after", async () => {
     let calls = 0;
     const counting = async (url: string) => {
       calls++;
@@ -536,12 +538,51 @@ describe("chapter cache", () => {
     };
     const t0 = 1_000_000;
     await getChapter(26, 6, counting, t0);
-    await getChapter(26, 6, counting, t0 + 3600_000);
+    await getChapter(26, 6, counting, t0 + 59 * DAY);
     expect(calls).toBe(1);
     await getChapter(26, 7, counting, t0);
     expect(calls).toBe(2);
-    await getChapter(26, 6, counting, t0 + 25 * 3600_000);
+    await getChapter(26, 6, counting, t0 + 61 * DAY);
     expect(calls).toBe(3);
+  });
+
+  it("refuses a chapter that doesn't exist without asking jw.org", async () => {
+    let calls = 0;
+    const counting = async (url: string) => {
+      calls++;
+      return fetcher(url);
+    };
+    await expect(getChapter(26, 49, counting)).rejects.toThrow(/no such chapter/);
+    await expect(getChapter(67, 1, counting)).rejects.toThrow(/no such chapter/);
+    await expect(getChapter(26, 1.5, counting)).rejects.toThrow(/no such chapter/);
+    expect(calls).toBe(0);
+  });
+
+  it("asks jw.org once when two requests for a chapter arrive together", async () => {
+    let calls = 0;
+    const slow = async (url: string) => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 10));
+      return fetcher(url);
+    };
+    const [a, b] = await Promise.all([getChapter(26, 6, slow), getChapter(26, 6, slow)]);
+    expect(a).toBe(b);
+    expect(calls).toBe(1);
+  });
+
+  it("asks jw.org again for a chapter whose audio failed on the Echo", async () => {
+    let calls = 0;
+    const counting = async (url: string) => {
+      calls++;
+      return fetcher(url);
+    };
+    await getChapter(26, 6, counting);
+    await handle(
+      { version: "1.0", request: { type: "AudioPlayer.PlaybackFailed", token: encodeToken({ book: 26, chapter: 6, endBook: 26, endChapter: 6 }) } } as AlexaRequestEnvelope,
+      { fetcher: counting },
+    );
+    await getChapter(26, 6, counting);
+    expect(calls).toBe(2);
   });
 
   it("doesn't keep a failed answer", async () => {
