@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "bun:test";
 import { BOOKS, findBook, synonyms } from "../src/books.ts";
 import { apiUrl, clearChapterCache, getChapter, parseChapter, parseTime } from "../src/jw.ts";
-import { decodeToken, encodeToken, handle, nextRef, previousRef, type AlexaRequestEnvelope, type Slot } from "../src/skill.ts";
+import {
+  decodeToken,
+  encodeToken,
+  handle,
+  nextRef,
+  previousRef,
+  type AlexaRequestEnvelope,
+  type Slot,
+} from "../src/skill.ts";
 import { handleFetch } from "../src/index.ts";
 
 // A real jw.org pub-media answer for Ezequiel 6 (Spanish NWT).
@@ -26,7 +34,11 @@ beforeEach(() => clearChapterCache());
 const intent = (name: string, slots: Record<string, string> = {}, extra: Partial<AlexaRequestEnvelope> = {}) => {
   const s: Record<string, Slot> = {};
   for (const [k, v] of Object.entries(slots)) s[k] = { name: k, value: v };
-  return { version: "1.0", request: { type: "IntentRequest", intent: { name, slots: s } }, ...extra } as AlexaRequestEnvelope;
+  return {
+    version: "1.0",
+    request: { type: "IntentRequest", intent: { name, slots: s } },
+    ...extra,
+  } as AlexaRequestEnvelope;
 };
 
 const play = (res: Awaited<ReturnType<typeof handle>>) => res.response.directives?.[0] as any;
@@ -37,7 +49,9 @@ describe("request log line", () => {
     const env = intent("PlayIntent", { book: "segunda a timoteo", chapter: "316" });
     env.request.locale = "es-MX";
     env.request.intent!.slots!.book!.resolutions = {
-      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "2 Timoteo", id: "55" } }] }],
+      resolutionsPerAuthority: [
+        { status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "2 Timoteo", id: "55" } }] },
+      ],
     };
     env.session = { application: { applicationId: "amzn1.ask.skill.x" } };
     const line = describeRequest(env);
@@ -46,7 +60,11 @@ describe("request log line", () => {
 
   it("shows the book waiting in the session, and drops a malformed one", async () => {
     const { describeRequest } = await import("../src/index.ts");
-    const ok = intent("PlayIntent", { chapter: "21" }, { session: { user: { userId: "u" }, attributes: { pending: { book: 66, extra: "x" } } } as any });
+    const ok = intent(
+      "PlayIntent",
+      { chapter: "21" },
+      { session: { user: { userId: "u" }, attributes: { pending: { book: 66, extra: "x" } } } as any },
+    );
     expect(describeRequest(ok)).toBe('alexa IntentRequest PlayIntent chapter="21" pending={"book":66}');
     const bad = intent("PlayIntent", { chapter: "21" }, { session: { attributes: { pending: { book: "a b" } } } });
     expect(describeRequest(bad)).toBe('alexa IntentRequest PlayIntent chapter="21"');
@@ -168,7 +186,11 @@ describe("handle", () => {
     env.request.intent!.slots!.book = {
       name: "book",
       value: "apocalipsis",
-      resolutions: { resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "Revelación", id: "66" } }] }] },
+      resolutions: {
+        resolutionsPerAuthority: [
+          { status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "Revelación", id: "66" } }] },
+        ],
+      },
     };
     const res = await handle(env, { fetcher });
     expect(play(res).audioItem.stream.token).toBe("nwt:66:1:66:1");
@@ -176,7 +198,9 @@ describe("handle", () => {
   });
 
   it("starts at a verse and reads on", async () => {
-    const res = await handle(intent("PlayFromVerseIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), { fetcher });
+    const res = await handle(intent("PlayFromVerseIntent", { book: "Ezequiel", chapter: "6", verse: "3" }), {
+      fetcher,
+    });
     expect(play(res).audioItem.stream).toMatchObject({ offsetInMilliseconds: 14122, token: "nwt:26:6:26:6" });
     expect(play(res).audioItem.stream.url).toMatch(/^https:\/\/cfp2\.jw-cdn\.org\//);
     expect(res.response.outputSpeech).toBeUndefined();
@@ -199,7 +223,9 @@ describe("handle", () => {
   it("plays one verse said right after the chapter (PlayVerseIntent, spoken verse slot)", async () => {
     const env = intent("PlayVerseIntent", { book: "Ezequiel", chapter: "6", spokenVerse: "tres" });
     env.request.intent!.slots!.spokenVerse!.resolutions = {
-      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "tres", id: "3" } }] }],
+      resolutionsPerAuthority: [
+        { status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "tres", id: "3" } }] },
+      ],
     };
     const res = await handle(env, base);
     expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");
@@ -223,7 +249,9 @@ describe("handle", () => {
   it("reads Salmo ciento diecinueve as chapter 119, not 100:19", async () => {
     const env = intent("PlayVerseIntent", { book: "Salmos", chapter: "100", spokenVerse: "diecinueve" });
     env.request.intent!.slots!.spokenVerse!.resolutions = {
-      resolutionsPerAuthority: [{ status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "diecinueve", id: "19" } }] }],
+      resolutionsPerAuthority: [
+        { status: { code: "ER_SUCCESS_MATCH" }, values: [{ value: { name: "diecinueve", id: "19" } }] },
+      ],
     };
     const res = await handle(env, base);
     expect(play(res).audioItem.stream.token).toBe("nwt:19:119:19:119");
@@ -231,7 +259,9 @@ describe("handle", () => {
 
   it("completes a pending book with a chapter and a spoken verse", async () => {
     const res = await handle(
-      intent("PlayVerseIntent", { chapter: "6", spokenVerse: "3" }, { session: { attributes: { pending: { book: 26 } } } } as any),
+      intent("PlayVerseIntent", { chapter: "6", spokenVerse: "3" }, {
+        session: { attributes: { pending: { book: 26 } } },
+      } as any),
       base,
     );
     expect(play(res).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-3.mp3");
@@ -257,7 +287,10 @@ describe("handle", () => {
     const missing = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "40" }), base);
     expect(missing.response.outputSpeech?.text).toMatch(/^No encontré el versículo 40 en Ezequiel 6/);
     expect(missing.response.directives).toBeUndefined();
-    const long = await handle(intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3", toVerse: "40" }), base);
+    const long = await handle(
+      intent("PlayIntent", { book: "Ezequiel", chapter: "6", verse: "3", toVerse: "40" }),
+      base,
+    );
     expect(play(long).audioItem.stream.url).toBe("https://alexa-biblia.example/clip/26/6/3-14.mp3");
     expect(long.response.outputSpeech).toBeUndefined();
   });
@@ -578,7 +611,13 @@ describe("chapter cache", () => {
     };
     await getChapter(26, 6, counting);
     await handle(
-      { version: "1.0", request: { type: "AudioPlayer.PlaybackFailed", token: encodeToken({ book: 26, chapter: 6, endBook: 26, endChapter: 6 }) } } as AlexaRequestEnvelope,
+      {
+        version: "1.0",
+        request: {
+          type: "AudioPlayer.PlaybackFailed",
+          token: encodeToken({ book: 26, chapter: 6, endBook: 26, endChapter: 6 }),
+        },
+      } as AlexaRequestEnvelope,
       { fetcher: counting },
     );
     await getChapter(26, 6, counting);

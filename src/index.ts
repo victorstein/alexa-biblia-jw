@@ -116,12 +116,16 @@ export async function handleFetch(request: Request, env: Env, hooks: Hooks = {})
     console.error(`request ${envelope.request.type} failed: ${(err as Error).message}`);
     return json({
       version: "1.0",
-      response: envelope.request.type.startsWith("AudioPlayer.") || envelope.request.type.startsWith("PlaybackController.")
-        ? {}
-        : {
-            outputSpeech: { type: "PlainText", text: "No pude obtener el audio de jw.org en este momento. Intenta de nuevo más tarde." },
-            shouldEndSession: true,
-          },
+      response:
+        envelope.request.type.startsWith("AudioPlayer.") || envelope.request.type.startsWith("PlaybackController.")
+          ? {}
+          : {
+              outputSpeech: {
+                type: "PlainText",
+                text: "No pude obtener el audio de jw.org en este momento. Intenta de nuevo más tarde.",
+              },
+              shouldEndSession: true,
+            },
     });
   }
 }

@@ -12,7 +12,13 @@
 // The timestamp check (150 s) is in the request handler.
 import type { webcrypto } from "node:crypto";
 import { AsnConvert } from "@peculiar/asn1-schema";
-import { BasicConstraints, Certificate, GeneralNames, id_ce_basicConstraints, id_ce_subjectAltName } from "@peculiar/asn1-x509";
+import {
+  BasicConstraints,
+  Certificate,
+  GeneralNames,
+  id_ce_basicConstraints,
+  id_ce_subjectAltName,
+} from "@peculiar/asn1-x509";
 import { TRUSTED_ROOTS_PEM } from "./roots.ts";
 
 export class VerificationError extends Error {}
@@ -95,13 +101,9 @@ function parse(der: Uint8Array): ParsedCert {
 async function publicKey(c: ParsedCert, hash: string): Promise<webcrypto.CryptoKey> {
   const spki = c.cert.tbsCertificate.subjectPublicKeyInfo;
   if (spki.algorithm.algorithm !== RSA_PKCS1) throw new VerificationError("only RSA keys are supported");
-  return crypto.subtle.importKey(
-    "spki",
-    AsnConvert.serialize(spki),
-    { name: "RSASSA-PKCS1-v1_5", hash },
-    false,
-    ["verify"],
-  );
+  return crypto.subtle.importKey("spki", AsnConvert.serialize(spki), { name: "RSASSA-PKCS1-v1_5", hash }, false, [
+    "verify",
+  ]);
 }
 
 async function signedBy(child: ParsedCert, issuer: ParsedCert): Promise<boolean> {
@@ -239,7 +241,12 @@ export async function verifyAlexaRequest(opts: VerifyOptions): Promise<void> {
   let ok: boolean;
   try {
     const key = await publicKey(leaf, "SHA-256");
-    ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig as Uint8Array<ArrayBuffer>, opts.body as Uint8Array<ArrayBuffer>);
+    ok = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      key,
+      sig as Uint8Array<ArrayBuffer>,
+      opts.body as Uint8Array<ArrayBuffer>,
+    );
   } catch (err) {
     if (err instanceof VerificationError) throw err;
     throw new VerificationError("signature check failed");

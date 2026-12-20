@@ -64,7 +64,11 @@ describe("verifyAlexaRequest", () => {
 
   it("rejects a leaf that is not echo-api.amazon.com", async () => {
     await expect(
-      verifyAlexaRequest({ ...base, fetchChain: async () => fx("bad-chain.pem"), signature: fx("bad-signature.b64").trim() }),
+      verifyAlexaRequest({
+        ...base,
+        fetchChain: async () => fx("bad-chain.pem"),
+        signature: fx("bad-signature.b64").trim(),
+      }),
     ).rejects.toThrow(/not for Alexa/);
   });
 
@@ -77,9 +81,9 @@ describe("verifyAlexaRequest", () => {
       throw new Error("should not download");
     };
     await expect(verifyAlexaRequest({ ...base, fetchChain, signature: null })).rejects.toThrow(/missing signature/);
-    await expect(verifyAlexaRequest({ ...base, fetchChain, certUrl: "https://example.com/echo.api/x.pem" })).rejects.toThrow(
-      /bad certificate URL/,
-    );
+    await expect(
+      verifyAlexaRequest({ ...base, fetchChain, certUrl: "https://example.com/echo.api/x.pem" }),
+    ).rejects.toThrow(/bad certificate URL/);
   });
 });
 

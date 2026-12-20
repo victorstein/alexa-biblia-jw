@@ -29,8 +29,19 @@ describe("interaction model", () => {
 describe("spoken verse numbers", () => {
   it("writes the numbers in Spanish words", () => {
     expect([1, 16, 18, 21, 22, 30, 31, 83, 100, 101, 116, 119, 176].map(spanishNumber)).toEqual([
-      "uno", "dieciséis", "dieciocho", "veintiuno", "veintidós", "treinta", "treinta y uno",
-      "ochenta y tres", "cien", "ciento uno", "ciento dieciséis", "ciento diecinueve", "ciento setenta y seis",
+      "uno",
+      "dieciséis",
+      "dieciocho",
+      "veintiuno",
+      "veintidós",
+      "treinta",
+      "treinta y uno",
+      "ochenta y tres",
+      "cien",
+      "ciento uno",
+      "ciento dieciséis",
+      "ciento diecinueve",
+      "ciento setenta y seis",
     ]);
   });
 
