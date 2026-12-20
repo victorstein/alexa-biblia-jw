@@ -114,7 +114,7 @@ async function signedBy(child: ParsedCert, issuer: ParsedCert): Promise<boolean>
       "RSASSA-PKCS1-v1_5",
       key,
       new Uint8Array(child.cert.signatureValue),
-      rawTbs(child.der),
+      rawTbs(child.der) as Uint8Array<ArrayBuffer>,
     );
   } catch {
     return false;
@@ -239,7 +239,7 @@ export async function verifyAlexaRequest(opts: VerifyOptions): Promise<void> {
   let ok: boolean;
   try {
     const key = await publicKey(leaf, "SHA-256");
-    ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, opts.body);
+    ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig as Uint8Array<ArrayBuffer>, opts.body as Uint8Array<ArrayBuffer>);
   } catch (err) {
     if (err instanceof VerificationError) throw err;
     throw new VerificationError("signature check failed");

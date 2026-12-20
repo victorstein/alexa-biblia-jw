@@ -1,0 +1,4 @@
+# Generated or copied data: bun fmt leaves it as it is.
+models/
+test/fixtures/
+*.md

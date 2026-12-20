@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { activeClipStreams, clearClipCache, clipBytes, clipTimes, idleBody, findFrame, frameHeader, parseClipPath, parseRange, warmClip } from "../src/clip.ts";
 import { handleFetch } from "../src/index.ts";
 import { clearChapterCache, parseChapter } from "../src/jw.ts";

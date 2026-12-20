@@ -1,5 +1,5 @@
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { makeServer } from "../src/server.ts";
 
 const server = makeServer({ ALEXA_SKILL_IDS: "amzn1.ask.skill.test" });

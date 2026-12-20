@@ -3,23 +3,25 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "models": "node scripts/gen-models.ts",
-    "books": "node scripts/fetch-books.mjs",
-    "check": "npm run typecheck && npm test",
-    "start": "node src/server.ts"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.8",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "typecheck": "bun check",
+    "test": "bun test",
+    "lint": "bun lint",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "ci": "bun check && bun lint && bun fmt --check && bun test",
+    "models": "bun scripts/gen-models.ts",
+    "books": "bun scripts/fetch-books.mjs",
+    "start": "bun src/server.ts"
   },
   "dependencies": {
     "@peculiar/asn1-schema": "^3.1.0",
     "@peculiar/asn1-x509": "^3.1.0"
   },
   "engines": {
-    "node": ">=22.18"
-  }
+    "bun": ">=1.5.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0"
+  },
+  "packageManager": "bun@1.5.0"
 }

@@ -2,7 +2,7 @@
 // 2026-12-17 to 2036-12-14) made with openssl; only the signature over body.json
 // is committed, never a private key.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { pemToDers, rawTbs, validCertUrl, verifyAlexaRequest, VerificationError } from "../src/verify.ts";
 import { TRUSTED_ROOTS_PEM } from "../src/roots.ts";
 

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { LOCALES, INVOCATION, MAX_VERSE, model, modelText, spanishNumber } from "../scripts/model.ts";
 
 describe("interaction model", () => {

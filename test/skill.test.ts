@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { BOOKS, findBook, synonyms } from "../src/books.ts";
 import { apiUrl, clearChapterCache, getChapter, parseChapter, parseTime } from "../src/jw.ts";
 import { decodeToken, encodeToken, handle, nextRef, previousRef, type AlexaRequestEnvelope, type Slot } from "../src/skill.ts";
