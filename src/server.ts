@@ -1,5 +1,5 @@
 // The container's entry point: a plain node:http server in front of handleFetch.
-// Runs on Bun, which runs the TypeScript sources directly (`bun src/server.ts`).
+// Built ahead of time with `bun compile` into one native executable (see the Dockerfile); `bun src/server.ts` runs it from source.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";

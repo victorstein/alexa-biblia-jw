@@ -16,7 +16,8 @@ RUN bun compile src/server.ts --outfile /app/server
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 COPY --from=build /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 /usr/lib/
 RUN adduser -D -H -u 1000 skill
-ENV NODE_ENV=production PORT=8080
+# NODE_ENV is fixed to production in the executable at build time.
+ENV PORT=8080
 COPY --from=build /app/server /usr/local/bin/alexa-biblia-jw
 USER skill
 EXPOSE 8080
