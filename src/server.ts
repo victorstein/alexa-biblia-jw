@@ -1,5 +1,5 @@
 // The container's entry point: a plain node:http server in front of handleFetch.
-// Runs with Node's built-in TypeScript type stripping (`node src/server.ts`).
+// Runs on Bun, which runs the TypeScript sources directly (`bun src/server.ts`).
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -24,10 +24,10 @@ export async function toRequest(req: IncomingMessage): Promise<Request> {
     }
   }
   // handleFetch reads the path, and the Host header for the clip links it hands Alexa.
-  return new Request(new URL(req.url ?? "/", "http://localhost"), {
+  return new Request(new URL(req.url ?? "/", "http://localhost").href, {
     method: req.method,
     headers,
-    body: chunks.length ? Buffer.concat(chunks) : undefined,
+    body: chunks.length ? (Buffer.concat(chunks) as Uint8Array<ArrayBuffer>) : undefined,
   });
 }
 

@@ -1,6 +1,17 @@
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activeClipStreams, clearClipCache, clipBytes, clipTimes, idleBody, findFrame, frameHeader, parseClipPath, parseRange, warmClip } from "../src/clip.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import {
+  activeClipStreams,
+  clearClipCache,
+  clipBytes,
+  clipTimes,
+  idleBody,
+  findFrame,
+  frameHeader,
+  parseClipPath,
+  parseRange,
+  warmClip,
+} from "../src/clip.ts";
 import { handleFetch } from "../src/index.ts";
 import { clearChapterCache, parseChapter } from "../src/jw.ts";
 
@@ -256,9 +267,16 @@ describe("GET /clip", () => {
   });
 
   it("502s when jw.org won't serve a byte range", async () => {
-    const res = await handleFetch(new Request("https://x/clip/26/6/3-6.mp3"), {}, {
-      deps: { fetcher: async (url: string, init?: RequestInit) => (url === MP3_URL ? new Response(MP3) : fetcher(url, init)) },
-    });
+    const res = await handleFetch(
+      new Request("https://x/clip/26/6/3-6.mp3"),
+      {},
+      {
+        deps: {
+          fetcher: async (url: string, init?: RequestInit) =>
+            url === MP3_URL ? new Response(MP3) : fetcher(url, init),
+        },
+      },
+    );
     expect(res.status).toBe(502);
   });
 });

@@ -1,6 +1,6 @@
 // Regenerates src/books-data.ts from jw.org's pub-media API, so book names and
 // chapter counts come from the official source and never from memory.
-// Usage: node scripts/fetch-books.mjs
+// Usage: bun scripts/fetch-books.mjs
 import { writeFileSync } from "node:fs";
 
 const api = (lang, book) =>

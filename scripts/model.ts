@@ -7,8 +7,20 @@ export const LOCALES = ["es-US", "es-MX", "es-ES"] as const;
 
 // "Alexa, pídele a la biblia que lea …" arrives as "que lea …".
 const PREFIXES = [
-  "", "pon ", "lee ", "léeme ", "reproduce ", "quiero escuchar ", "escuchar ", "leer ",
-  "que lea ", "que leas ", "que me lea ", "que me leas ", "que ponga ", "que pongas ",
+  "",
+  "pon ",
+  "lee ",
+  "léeme ",
+  "reproduce ",
+  "quiero escuchar ",
+  "escuchar ",
+  "leer ",
+  "que lea ",
+  "que leas ",
+  "que me lea ",
+  "que me leas ",
+  "que ponga ",
+  "que pongas ",
 ];
 
 // Whole book, chapters, one verse ("Ezequiel seis versículo tres", "Ezequiel seis dos
@@ -78,10 +90,38 @@ const FROM_VERSE_FOLLOW_UP_PATTERNS = [
 const CHAPTER_VERSE_PATTERNS = ["{book} {chapter} {spokenVerse}", "{book} capítulo {chapter} {spokenVerse}"];
 const CHAPTER_VERSE_FOLLOW_UP_PATTERNS = ["capítulo {chapter} {spokenVerse}", "{chapter} {spokenVerse}"];
 
-const UNITS = ["", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez",
-  "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve",
-  "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro", "veinticinco", "veintiséis",
-  "veintisiete", "veintiocho", "veintinueve"];
+const UNITS = [
+  "",
+  "uno",
+  "dos",
+  "tres",
+  "cuatro",
+  "cinco",
+  "seis",
+  "siete",
+  "ocho",
+  "nueve",
+  "diez",
+  "once",
+  "doce",
+  "trece",
+  "catorce",
+  "quince",
+  "dieciséis",
+  "diecisiete",
+  "dieciocho",
+  "diecinueve",
+  "veinte",
+  "veintiuno",
+  "veintidós",
+  "veintitrés",
+  "veinticuatro",
+  "veinticinco",
+  "veintiséis",
+  "veintisiete",
+  "veintiocho",
+  "veintinueve",
+];
 const TENS = ["", "", "", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa"];
 
 /** A number from 1 to 199 in Spanish words: 18 → "dieciocho", 176 → "ciento setenta y seis". */

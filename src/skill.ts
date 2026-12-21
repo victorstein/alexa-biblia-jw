@@ -134,7 +134,10 @@ export function pendingFrom(env: AlexaRequestEnvelope): Pending | undefined {
 
 // ---- Responses ------------------------------------------------------------
 
-function speak(text: string, opts: { reprompt?: string; end?: boolean; pending?: Pending } = {}): AlexaResponseEnvelope {
+function speak(
+  text: string,
+  opts: { reprompt?: string; end?: boolean; pending?: Pending } = {},
+): AlexaResponseEnvelope {
   return {
     version: "1.0",
     ...(opts.pending && opts.reprompt ? { sessionAttributes: { pending: opts.pending } } : {}),
@@ -278,7 +281,10 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
   const playFrom = async (pos: Position, offsetMs: number): Promise<AlexaResponseEnvelope> => {
     const res: AlexaResponseEnvelope = {
       version: "1.0",
-      response: { directives: [playDirective(await audioFor(pos), pos, offsetMs, "REPLACE_ALL")], shouldEndSession: true },
+      response: {
+        directives: [playDirective(await audioFor(pos), pos, offsetMs, "REPLACE_ALL")],
+        shouldEndSession: true,
+      },
     };
     return res;
   };
@@ -328,7 +334,10 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       const ref = nextRef(pos.book, pos.chapter);
       if (!ref) return empty();
       const nextPos = { ...ref, endBook: pos.endBook, endChapter: pos.endChapter };
-      return { version: "1.0", response: { directives: [playDirective(await audioFor(nextPos), nextPos, 0, "ENQUEUE", req.token)] } };
+      return {
+        version: "1.0",
+        response: { directives: [playDirective(await audioFor(nextPos), nextPos, 0, "ENQUEUE", req.token)] },
+      };
     }
 
     case "PlaybackController.PlayCommandIssued":
@@ -381,7 +390,9 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       }
       const name = spokenName(book);
       // A number Alexa heard but couldn't read ("?") means the request didn't come through whole.
-      if (["chapter", "verse", "toChapter", "toVerse"].some((k) => slots[k]?.value && slotNumber(slots[k]) === undefined)) {
+      if (
+        ["chapter", "verse", "toChapter", "toVerse"].some((k) => slots[k]?.value && slotNumber(slots[k]) === undefined)
+      ) {
         const ask = `No te entendí bien. Dime el capítulo y los versículos de ${name}, por ejemplo: capítulo 1 versículos del 1 al 3.`;
         return speak(ask, { reprompt: ask, pending: { book: book.num } });
       }
@@ -402,8 +413,12 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
       const toChapter = slotNumber(slots.toChapter);
       // PlayVerseIntent is PlayIntent with the verse in its own slot type (see scripts/model.ts).
       const playIntent = fromPending
-        ? (pending!.from ? "PlayFromVerseIntent" : "PlayIntent")
-        : intent.name === "PlayVerseIntent" ? "PlayIntent" : intent.name;
+        ? pending!.from
+          ? "PlayFromVerseIntent"
+          : "PlayIntent"
+        : intent.name === "PlayVerseIntent"
+          ? "PlayIntent"
+          : intent.name;
       // A one-chapter book (Abdías, Judas…) can be asked for by verse alone.
       let chapter = spokenChapter ?? (verse !== undefined && book.chapters === 1 ? 1 : undefined);
 
@@ -513,7 +528,9 @@ export async function handle(env: AlexaRequestEnvelope, deps: Deps = {}): Promis
 
     case "AMAZON.FallbackIntent": {
       const pending = pendingFrom(env);
-      const again = pending ? `¿Qué capítulo de ${spokenName(bookByNumber(pending.book)!)}? Por ejemplo: capítulo 1.` : ASK;
+      const again = pending
+        ? `¿Qué capítulo de ${spokenName(bookByNumber(pending.book)!)}? Por ejemplo: capítulo 1.`
+        : ASK;
       return speak(`No entendí. ${again}`, { reprompt: again, pending });
     }
 

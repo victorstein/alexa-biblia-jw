@@ -1,19 +1,19 @@
-# The skill's backend: Node runs the TypeScript sources directly (built-in type
-# stripping, Node >= 22.18), so there is no build step. Dokploy builds this on
-# stein-cloud from the repo; the Cloudflare Tunnel reaches it through Traefik.
-FROM node:22.23.5-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS deps
+# The skill's backend: Bun runs the TypeScript sources directly, so there is no
+# build step. Dokploy builds this on stein-cloud from the repo; the Cloudflare
+# Tunnel reaches it through Traefik.
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS deps
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY package.json bun.lock ./
+RUN bun install --production --frozen-lockfile --ignore-scripts
 
-FROM node:22.23.5-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
-USER node
+USER bun
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1
-CMD ["node", "src/server.ts"]
+CMD ["bun", "src/server.ts"]

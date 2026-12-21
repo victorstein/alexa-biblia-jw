@@ -2,7 +2,7 @@
 // 2026-12-17 to 2036-12-14) made with openssl; only the signature over body.json
 // is committed, never a private key.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { pemToDers, rawTbs, validCertUrl, verifyAlexaRequest, VerificationError } from "../src/verify.ts";
 import { TRUSTED_ROOTS_PEM } from "../src/roots.ts";
 
@@ -64,7 +64,11 @@ describe("verifyAlexaRequest", () => {
 
   it("rejects a leaf that is not echo-api.amazon.com", async () => {
     await expect(
-      verifyAlexaRequest({ ...base, fetchChain: async () => fx("bad-chain.pem"), signature: fx("bad-signature.b64").trim() }),
+      verifyAlexaRequest({
+        ...base,
+        fetchChain: async () => fx("bad-chain.pem"),
+        signature: fx("bad-signature.b64").trim(),
+      }),
     ).rejects.toThrow(/not for Alexa/);
   });
 
@@ -77,9 +81,9 @@ describe("verifyAlexaRequest", () => {
       throw new Error("should not download");
     };
     await expect(verifyAlexaRequest({ ...base, fetchChain, signature: null })).rejects.toThrow(/missing signature/);
-    await expect(verifyAlexaRequest({ ...base, fetchChain, certUrl: "https://example.com/echo.api/x.pem" })).rejects.toThrow(
-      /bad certificate URL/,
-    );
+    await expect(
+      verifyAlexaRequest({ ...base, fetchChain, certUrl: "https://example.com/echo.api/x.pem" }),
+    ).rejects.toThrow(/bad certificate URL/);
   });
 });
 

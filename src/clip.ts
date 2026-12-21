@@ -23,9 +23,14 @@ export function validClip(c: Clip): boolean {
   const b = bookByNumber(c.book);
   return (
     !!b &&
-    Number.isInteger(c.chapter) && c.chapter >= 1 && c.chapter <= b.chapters &&
-    Number.isInteger(c.from) && Number.isInteger(c.to) &&
-    c.from >= 1 && c.from <= c.to && c.to <= MAX_VERSE
+    Number.isInteger(c.chapter) &&
+    c.chapter >= 1 &&
+    c.chapter <= b.chapters &&
+    Number.isInteger(c.from) &&
+    Number.isInteger(c.to) &&
+    c.from >= 1 &&
+    c.from <= c.to &&
+    c.to <= MAX_VERSE
   );
 }
 
@@ -69,7 +74,9 @@ const RATES: Record<number, number[]> = { 3: [44100, 48000, 32000], 2: [22050, 2
 /** Reads a layer III frame header, or undefined if the bytes aren't one. */
 export function frameHeader(b: Uint8Array, i: number): FrameHeader | undefined {
   if (i + 4 > b.length) return undefined;
-  const b0 = b[i]!, b1 = b[i + 1]!, b2 = b[i + 2]!;
+  const b0 = b[i]!,
+    b1 = b[i + 1]!,
+    b2 = b[i + 2]!;
   if (b0 !== 0xff || (b1 & 0xe0) !== 0xe0) return undefined;
   const version = (b1 >> 3) & 3;
   const layer = (b1 >> 1) & 3;
@@ -88,7 +95,8 @@ export function findFrame(b: Uint8Array, like: FrameHeader): number | undefined 
     const h = frameHeader(b, i);
     if (!h || h.version !== like.version || h.sampleRate !== like.sampleRate) continue;
     const next = frameHeader(b, i + h.length);
-    if (i + h.length + 4 > b.length || (next && next.version === h.version && next.sampleRate === h.sampleRate)) return i;
+    if (i + h.length + 4 > b.length || (next && next.version === h.version && next.sampleRate === h.sampleRate))
+      return i;
   }
   return undefined;
 }
@@ -127,14 +135,22 @@ async function fetchRange(fetcher: Fetcher, url: string, from: number, to: numbe
     throw new UpstreamStatusError(res.status, url);
   }
   if (idleMs === undefined || !res.body) return res;
-  return new Response(idleBody(res.body, idleMs, () => ctrl.abort(new Error("jw.org stalled"))), {
-    status: res.status,
-    headers: res.headers,
-  });
+  return new Response(
+    idleBody(res.body, idleMs, () => ctrl.abort(new Error("jw.org stalled"))),
+    {
+      status: res.status,
+      headers: res.headers,
+    },
+  );
 }
 
 /** Passes a body through, aborting the upstream if a read waits longer than idleMs. */
-export function idleBody(body: ReadableStream<Uint8Array>, idleMs: number, abort: () => void, onEnd?: () => void): ReadableStream<Uint8Array> {
+export function idleBody(
+  body: ReadableStream<Uint8Array>,
+  idleMs: number,
+  abort: () => void,
+  onEnd?: () => void,
+): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ended = false;
@@ -168,7 +184,12 @@ export function idleBody(body: ReadableStream<Uint8Array>, idleMs: number, abort
   });
 }
 
-async function rangeBytes(fetcher: Fetcher, url: string, from: number, to: number): Promise<{ bytes: Uint8Array; total: number }> {
+async function rangeBytes(
+  fetcher: Fetcher,
+  url: string,
+  from: number,
+  to: number,
+): Promise<{ bytes: Uint8Array; total: number }> {
   const res = await fetchRange(fetcher, url, from, to, 6000);
   const total = Number(res.headers.get("content-range")?.match(/\/(\d+)$/)?.[1]);
   const bytes = new Uint8Array(await res.arrayBuffer());
@@ -242,14 +263,19 @@ async function verseStart(ch: Chapter, startMs: number, layout: Layout, fetcher:
 }
 
 /** The bytes of jw.org's file that hold a verse range, starting on a frame boundary. */
-export async function clipBytes(ch: Chapter, clip: Clip, fetcher: Fetcher = defaultFetcher): Promise<ClipBytes | undefined> {
+export async function clipBytes(
+  ch: Chapter,
+  clip: Clip,
+  fetcher: Fetcher = defaultFetcher,
+): Promise<ClipBytes | undefined> {
   const times = clipTimes(ch, clip.from, clip.to);
   if (!times) return undefined;
   const layout = await layouts.getOrLoad(ch.url, () => readLayout(fetcher, ch.url));
   const bytesPerMs = (layout.first.kbps * 1000) / 8 / 1000;
   const last = layout.total - 1;
   const start = await verseStart(ch, times.startMs, layout, fetcher);
-  const end = times.endMs === undefined ? last : Math.min(layout.audioStart + Math.ceil(times.endMs * bytesPerMs) - 1, last);
+  const end =
+    times.endMs === undefined ? last : Math.min(layout.audioStart + Math.ceil(times.endMs * bytesPerMs) - 1, last);
   if (end < start) return undefined;
   return { url: ch.url, start, end };
 }
@@ -268,7 +294,9 @@ export function warmClip(clip: Clip, fetcher: Fetcher = defaultFetcher): Promise
         let why = "unknown error";
         try {
           why = (err as Error | undefined)?.message ?? String(err);
-        } catch {}
+        } catch {
+          // The error has no readable message; keep "unknown error".
+        }
         console.warn(`warming clip ${clipPath(clip)} failed: ${why}`);
       },
     );
@@ -336,7 +364,10 @@ async function serveClipOnce(request: Request, clip: Clip, fetcher: Fetcher): Pr
   let hit = chapterAge(clip.book, clip.chapter) !== undefined;
   const ch = await getChapter(clip.book, clip.chapter, fetcher);
   const times = clipTimes(ch, clip.from, clip.to);
-  hit &&= layouts.ageOf(ch.url) !== undefined && times !== undefined && verseStarts.ageOf(startKey(ch.url, times.startMs)) !== undefined;
+  hit &&=
+    layouts.ageOf(ch.url) !== undefined &&
+    times !== undefined &&
+    verseStarts.ageOf(startKey(ch.url, times.startMs)) !== undefined;
   const plan = await clipBytes(ch, clip, fetcher);
   if (!plan) return text("Not found\n", 404);
   const size = plan.end - plan.start + 1;

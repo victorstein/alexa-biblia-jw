@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { LOCALES, INVOCATION, MAX_VERSE, model, modelText, spanishNumber } from "../scripts/model.ts";
 
 describe("interaction model", () => {
-  it.each(LOCALES)("models/%s.json is up to date (run npm run models)", (locale) => {
+  it.each(LOCALES)("models/%s.json is up to date (run bun run models)", (locale) => {
     const file = readFileSync(new URL(`../models/${locale}.json`, import.meta.url), "utf8");
     expect(file).toBe(modelText());
   });
@@ -29,8 +29,19 @@ describe("interaction model", () => {
 describe("spoken verse numbers", () => {
   it("writes the numbers in Spanish words", () => {
     expect([1, 16, 18, 21, 22, 30, 31, 83, 100, 101, 116, 119, 176].map(spanishNumber)).toEqual([
-      "uno", "dieciséis", "dieciocho", "veintiuno", "veintidós", "treinta", "treinta y uno",
-      "ochenta y tres", "cien", "ciento uno", "ciento dieciséis", "ciento diecinueve", "ciento setenta y seis",
+      "uno",
+      "dieciséis",
+      "dieciocho",
+      "veintiuno",
+      "veintidós",
+      "treinta",
+      "treinta y uno",
+      "ochenta y tres",
+      "cien",
+      "ciento uno",
+      "ciento dieciséis",
+      "ciento diecinueve",
+      "ciento setenta y seis",
     ]);
   });
 

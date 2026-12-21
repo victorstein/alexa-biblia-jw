@@ -1,4 +1,4 @@
-// Writes models/<locale>.json. Usage (Node 22.18+): npm run models
+// Writes models/<locale>.json. Usage: bun run models
 import { mkdirSync, writeFileSync } from "node:fs";
 import { LOCALES, modelText } from "./model.ts";
 
