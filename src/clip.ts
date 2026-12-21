@@ -294,7 +294,9 @@ export function warmClip(clip: Clip, fetcher: Fetcher = defaultFetcher): Promise
         let why = "unknown error";
         try {
           why = (err as Error | undefined)?.message ?? String(err);
-        } catch {}
+        } catch {
+          // The error has no readable message; keep "unknown error".
+        }
         console.warn(`warming clip ${clipPath(clip)} failed: ${why}`);
       },
     );

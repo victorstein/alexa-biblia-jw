@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { LOCALES, INVOCATION, MAX_VERSE, model, modelText, spanishNumber } from "../scripts/model.ts";
 
 describe("interaction model", () => {
-  it.each(LOCALES)("models/%s.json is up to date (run npm run models)", (locale) => {
+  it.each(LOCALES)("models/%s.json is up to date (run bun run models)", (locale) => {
     const file = readFileSync(new URL(`../models/${locale}.json`, import.meta.url), "utf8");
     expect(file).toBe(modelText());
   });
